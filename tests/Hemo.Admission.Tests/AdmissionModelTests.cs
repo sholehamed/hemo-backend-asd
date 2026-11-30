@@ -46,6 +46,38 @@ public class AdmissionModelTests
         Assert.DoesNotContain("DROP TABLE",sql);
     }
     [Fact]
+    public void CareLocationHierarchyEnforcesFacilityAndRetainsLegacyAdmissionFields()
+    {
+        using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
+        var pairs=new[]{(typeof(HemoRoom),typeof(HemoWard),"WardGUID"),(typeof(HemoBed),typeof(HemoRoom),"RoomGUID"),(typeof(PatientAdmission),typeof(HemoBed),"BedGUID")};
+        foreach(var (child,parent,key) in pairs)
+        {
+            var entity=db.Model.FindEntityType(child)!;
+            var fk=Assert.Single(entity.GetForeignKeys().Where(x=>x.PrincipalEntityType.ClrType==parent));
+            Assert.Equal(new[]{"OrgLocationGUID",key},fk.Properties.Select(x=>x.Name));
+            Assert.Equal(new[]{"OrgLocationGUID","GUID"},fk.PrincipalKey.Properties.Select(x=>x.Name));
+            Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
+            Assert.Equal(child!=typeof(PatientAdmission),fk.IsRequired);
+        }
+        foreach(var (type,keys) in new[]{(typeof(HemoWard),new[]{"OrgLocationGUID","Name"}),(typeof(HemoRoom),new[]{"OrgLocationGUID","WardGUID","Name"}),(typeof(HemoBed),new[]{"OrgLocationGUID","RoomGUID","Number"})})
+        {
+            var entity=db.Model.FindEntityType(type)!;
+            Assert.True(entity.FindProperty("Version")!.IsConcurrencyToken);
+            Assert.Contains(entity.GetIndexes(),x=>x.IsUnique&&x.Properties.Select(p=>p.Name).SequenceEqual(keys));
+        }
+        var admission=db.Model.FindEntityType(typeof(PatientAdmission))!;
+        Assert.True(admission.FindProperty("BedGUID")!.IsNullable);
+        Assert.True(admission.FindProperty("RoomName")!.IsNullable);
+        Assert.False(admission.FindProperty("Ward")!.IsNullable);
+        Assert.False(admission.FindProperty("BedNumber")!.IsNullable);
+        var sql=db.GetService<IMigrator>().GenerateScript("20261130200000_AddHemoPhysicianProfile","20261130210000_AddHemoCareLocations");
+        foreach(var table in new[]{"HemoWard","HemoRoom","HemoBed"})Assert.Contains("CREATE TABLE ["+table+"]",sql);
+        Assert.Contains("ADD [BedGUID] uniqueidentifier NULL",sql);
+        Assert.Contains("ADD [RoomName] nvarchar(64) NULL",sql);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
+        Assert.DoesNotContain("DROP TABLE",sql);
+    }
+    [Fact]
     public void NewMigrationCanGenerateSql()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
@@ -75,6 +107,10 @@ public class AdmissionModelTests
             Assert.Empty(await db.PatientAdmissionReview.AsNoTracking().ToListAsync());
             Assert.Contains("20261130200000_AddHemoPhysicianProfile",await db.Database.GetAppliedMigrationsAsync());
             Assert.Empty(await db.HemoPhysicianProfile.AsNoTracking().ToListAsync());
+            Assert.Contains("20261130210000_AddHemoCareLocations",await db.Database.GetAppliedMigrationsAsync());
+            Assert.Empty(await db.HemoWard.AsNoTracking().ToListAsync());
+            Assert.Empty(await db.HemoRoom.AsNoTracking().ToListAsync());
+            Assert.Empty(await db.HemoBed.AsNoTracking().ToListAsync());
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

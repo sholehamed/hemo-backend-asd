@@ -182,6 +182,55 @@ public class AdmissionWorkflowTests
             Assert.Equal(doctor.GUID,again.UserGuid);
             await update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2","Fake",null,null,null,detached.Version,doctor.GUID),ct);
             Assert.Equal("Fixture Physician",(await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct)).Physician);
+
+            // R05-02: explicit per-operation grants, immutable hierarchy, server-resolved labels.
+            var care=new CareLocationHandler(roles,auth);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareLocationListQuery("Ward"),ct));
+            var carePaths=new[]{"CareLocationList","CareLocationCreate","CareLocationEdit","CareBedLookup"};
+            for(var k=0;k<carePaths.Length;k++)
+            {
+                var path="/Identity/HemoMasterData/"+carePaths[k];
+                var endpoint=new Api{SubSystemGUID=subsystem.GUID,APITypeName="POST",DownstreamPathTemplate=path,UpstreamPathTemplate=path,Active=true,Title="Care fixture "+k};
+                db.Api.Add(endpoint);db.RoleAccess.Add(new RoleAccess{RoleGUID=admin.GUID,MenuGUID=menu.GUID,ApiGUID=endpoint.GUID,Gkey=930001+k,Path="/"+(930001+k)+"/",Level=1});
+            }
+            await db.SaveChangesAsync(ct);
+            var ward=await care.Handle(new CareLocationCreateCommand("Ward","Ward A"),ct);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>care.Handle(new CareLocationCreateCommand("Ward"," Ward A "),ct));
+            var room=await care.Handle(new CareLocationCreateCommand("Room","Room A",ward),ct);
+            var bed=await care.Handle(new CareLocationCreateCommand("Bed","01",room),ct);
+            var secondRoom=await care.Handle(new CareLocationCreateCommand("Room","Room B",ward),ct);
+            var secondBed=await care.Handle(new CareLocationCreateCommand("Bed","01",secondRoom),ct);
+            Assert.NotEqual(bed,secondBed);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>care.Handle(new CareLocationCreateCommand("Bed","01",room),ct));
+            Assert.Equal(bed,Assert.Single((await care.Handle(new CareBedLookupQuery(RoomGuid:room),ct)).Data).BedGuid);
+            Assert.Equal(2,(await care.Handle(new CareBedLookupQuery(Search:"Ward A",PageSize:1),ct)).TotalCount);
+            Assert.Empty((await care.Handle(new CareBedLookupQuery(Search:"missing"),ct)).Data);
+            var careAdmission=await create.Handle(command with{HisNumber="FIX-CARE",Ward="untrusted ward",BedNumber="untrusted bed",BedGuid=bed},ct);
+            var careView=await query.Handle(new PatientAdmissionFindByIdQuery(careAdmission),ct);
+            Assert.Equal(bed,careView.BedGuid);Assert.Equal("Ward A",careView.Ward);Assert.Equal("Room A",careView.RoomName);Assert.Equal("01",careView.BedNumber);
+            Assert.Null((await query.Handle(new PatientAdmissionFindByIdQuery(guid),ct)).BedGuid);
+            http.Request.Headers["UserRole"]="910002";
+            Assert.Empty((await care.Handle(new CareLocationListQuery("Ward"),ct)).Data);
+            Assert.Empty((await care.Handle(new CareBedLookupQuery(),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>care.Handle(new CareLocationCreateCommand("Room","Cross",ward),ct));
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-CARE-CROSS",BedGuid=bed},ct));
+            http.Request.Headers["UserRole"]="910001";
+            var wardRow=Assert.Single((await care.Handle(new CareLocationListQuery("Ward"),ct)).Data);
+            await care.Handle(new CareLocationEditCommand("Ward",ward,"Ward renamed",false,wardRow.Version),ct);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>care.Handle(new CareLocationEditCommand("Ward",ward,"Stale",true,wardRow.Version),ct));
+            Assert.Empty((await care.Handle(new CareBedLookupQuery(),ct)).Data);
+            Assert.False(Assert.Single((await care.Handle(new CareLocationListQuery("Bed",ParentGuid:room),ct)).Data).Selectable);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>care.Handle(new CareLocationCreateCommand("Bed","02",room),ct));
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-CARE-INACTIVE",BedGuid=secondBed},ct));
+            await update.Handle(new UpdateAdmissionCommand(careAdmission,careView.Ward,careView.BedNumber,careView.Physician,null,null,"legacy edit",careView.Version),ct);
+            var saved=await query.Handle(new PatientAdmissionFindByIdQuery(careAdmission),ct);
+            Assert.Equal(bed,saved.BedGuid);Assert.Equal("Ward A",saved.Ward);Assert.Equal("Room A",saved.RoomName);
+            await update.Handle(new UpdateAdmissionCommand(careAdmission,"Legacy ward","Manual bed",saved.Physician,null,null,null,saved.Version),ct);
+            var manual=await query.Handle(new PatientAdmissionFindByIdQuery(careAdmission),ct);
+            Assert.Null(manual.BedGuid);Assert.Null(manual.RoomName);Assert.Equal("Legacy ward",manual.Ward);
+            http.Request.Headers["UserRole"]="910003";
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareBedLookupQuery(),ct));
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareLocationCreateCommand("Ward","Denied"),ct));
         }
         finally {await db.Database.EnsureDeletedAsync(ct);}
     }

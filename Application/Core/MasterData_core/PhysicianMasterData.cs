@@ -75,7 +75,7 @@ public class PhysicianMasterDataHandler(UserRoleService roles,AuthService auth):
     {
         var u=await AdmissionScope.GetAssignmentAsync(roles,auth,ct);
         var result=new Dictionary<string,bool>();
-        foreach(var (key,suffix) in new[]{("physicianList","/PhysicianList"),("physicianCandidates","/PhysicianCandidates"),("physicianLookup","/PhysicianLookup"),("physicianCreate","/PhysicianCreate"),("physicianEdit","/PhysicianEdit")})
+        foreach(var (key,suffix) in new[]{("physicianList","/PhysicianList"),("physicianCandidates","/PhysicianCandidates"),("physicianLookup","/PhysicianLookup"),("physicianCreate","/PhysicianCreate"),("physicianEdit","/PhysicianEdit"),("careLocationList","/CareLocationList"),("careLocationCreate","/CareLocationCreate"),("careLocationEdit","/CareLocationEdit"),("careBedLookup","/CareBedLookup")})
             result[key]=await MasterDataAccess.Can(roles,u,"post",suffix,ct);
         return result;
     }

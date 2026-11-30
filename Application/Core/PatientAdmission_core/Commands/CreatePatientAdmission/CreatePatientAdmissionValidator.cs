@@ -12,7 +12,7 @@ public class CreatePatientAdmissionValidator : AbstractValidator<CreatePatientAd
         RuleFor(x=>x.BirthDate).Must(x=>!x.HasValue || (x.Value.Date<=DateTime.UtcNow.Date && x.Value.Year>=1900));
         RuleFor(x=>x.FatherName).MaximumLength(100); RuleFor(x=>x.Mobile).MaximumLength(32);
         RuleFor(x=>x.Gender).Must(x=>new[]{"Female","Male","Unknown"}.Contains(x));
-        RuleFor(x=>x.HisNumber).NotEmpty().MaximumLength(64); RuleFor(x=>x.Ward).NotEmpty().MaximumLength(100); RuleFor(x=>x.BedNumber).NotEmpty().MaximumLength(64); RuleFor(x=>x.Physician).NotEmpty().MaximumLength(100);
+        RuleFor(x=>x.HisNumber).NotEmpty().MaximumLength(64); RuleFor(x=>x.Ward).NotEmpty().MaximumLength(100); RuleFor(x=>x.BedNumber).NotEmpty().MaximumLength(64); RuleFor(x=>x.Physician).MaximumLength(100); RuleFor(x=>x.Physician).NotEmpty().When(x=>!x.PhysicianUserGuid.HasValue); RuleFor(x=>x.PhysicianUserGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);
         RuleFor(x=>x.AdmissionType).Must(x=>new[]{"Inpatient","Emergency","Outpatient"}.Contains(x));
         RuleFor(x=>x.Diagnosis).MaximumLength(500); RuleFor(x=>x.Insurance).MaximumLength(100);
         RuleFor(x=>x.BloodGroup).Must(x=>string.IsNullOrEmpty(x)||new[]{"A+","A-","B+","B-","AB+","AB-","O+","O-"}.Contains(x));

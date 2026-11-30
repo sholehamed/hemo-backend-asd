@@ -48,6 +48,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<ShoppingCartProduct> ShoppingCartProduct { get; set; }
     public DbSet<MenuApi> MenuApi { get; set; }
 
+    public DbSet<HemoPhysicianProfile> HemoPhysicianProfile { get; set; }
     public DbSet<Patient> Patient { get; set; }
     public DbSet<PatientAdmission> PatientAdmission { get; set; }
     public DbSet<PatientAdmissionReview> PatientAdmissionReview { get; set; }

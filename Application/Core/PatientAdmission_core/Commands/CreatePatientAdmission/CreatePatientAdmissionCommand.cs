@@ -1,3 +1,4 @@
+using Application.Core.MasterData_core;
 using Application.Common.Exceptions;
 using Application.Common.Utility.Security;
 
@@ -17,6 +18,7 @@ public record CreatePatientAdmissionCommand : IRequest<Guid>
     public string Ward { get; init; } = "";
     public string BedNumber { get; init; } = "";
     public string Physician { get; init; } = "";
+    public Guid? PhysicianUserGuid { get; init; }
     public string AdmissionType { get; init; } = "Inpatient";
     public string? Diagnosis { get; init; }
     public string? Insurance { get; init; }
@@ -38,6 +40,9 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
         var number = AdmissionRules.NormalizeIdentity(r.HisNumber);
         if (await admissions.Table.AnyAsync(x=>x.OrgLocationGUID==scope.OrgLocationGUID && x.HISNumber==number,ct))
             throw new ServiceExeption("شماره پرونده در این مرکز قبلاً ثبت شده است.");
+        var physician = r.PhysicianUserGuid.HasValue
+            ? await PhysicianDirectory.ResolveName(roles.db,scope.OrgLocationGUID,r.PhysicianUserGuid.Value,ct)
+            : r.Physician.Trim();
         var patient = await patients.Table.SingleOrDefaultAsync(x=>x.OrgLocationGUID==scope.OrgLocationGUID && x.IdentificationType==r.IdentificationType && x.IdentificationNumber==identity,ct);
         var firstName = string.IsNullOrWhiteSpace(r.FirstName) ? "مجهول" : r.FirstName.Trim();
         var lastName = string.IsNullOrWhiteSpace(r.LastName) ? "الهویه" : r.LastName.Trim();
@@ -48,7 +53,7 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
         }
         else if(patient.FirstName!=firstName || patient.LastName!=lastName || patient.BirthDate?.Date!=r.BirthDate?.Date)
             throw new ServiceExeption("مشخصات با پرونده موجود یکسان نیست؛ ابتدا پرونده را بررسی کنید.");
-        var a = new PatientAdmission { PatientGUID=patient.GUID, OrgLocationGUID=scope.OrgLocationGUID, HISNumber=number, Ward=r.Ward.Trim(), BedNumber=r.BedNumber.Trim(), Physician=r.Physician.Trim(), AdmissionType=r.AdmissionType, Diagnosis=r.Diagnosis, Insurance=r.Insurance, BloodGroup=string.IsNullOrWhiteSpace(r.BloodGroup)?null:r.BloodGroup, TransfusionHistory=r.TransfusionHistory, Allergy=r.Allergy, Leukoreduced=r.Leukoreduced, Irradiated=r.Irradiated, Alloantibody=r.Alloantibody, Notes=r.Notes, AdmittedAt=DateTime.UtcNow, WristbandCode="HEMO-"+Guid.NewGuid().ToString("N").ToUpperInvariant() };
+        var a = new PatientAdmission { PatientGUID=patient.GUID, OrgLocationGUID=scope.OrgLocationGUID, HISNumber=number, Ward=r.Ward.Trim(), BedNumber=r.BedNumber.Trim(), Physician=physician, PhysicianUserGUID=r.PhysicianUserGuid, AdmissionType=r.AdmissionType, Diagnosis=r.Diagnosis, Insurance=r.Insurance, BloodGroup=string.IsNullOrWhiteSpace(r.BloodGroup)?null:r.BloodGroup, TransfusionHistory=r.TransfusionHistory, Allergy=r.Allergy, Leukoreduced=r.Leukoreduced, Irradiated=r.Irradiated, Alloantibody=r.Alloantibody, Notes=r.Notes, AdmittedAt=DateTime.UtcNow, WristbandCode="HEMO-"+Guid.NewGuid().ToString("N").ToUpperInvariant() };
         admissions.Table.Add(a);
         try { await admissions.SaveChangesAsync(ct); }
         catch (DbUpdateException) { throw new ServiceExeption("ثبت پرونده انجام نشد؛ احتمال ثبت همزمان یا تکراری وجود دارد. دوباره بررسی کنید."); }

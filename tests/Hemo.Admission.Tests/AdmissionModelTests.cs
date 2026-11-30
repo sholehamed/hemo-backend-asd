@@ -25,6 +25,27 @@ public class AdmissionModelTests
         Assert.NotNull(db.Model.FindEntityType(typeof(PatientAdmissionReview)));
     }
     [Fact]
+    public void PhysicianLinkIsNullableAndDatabaseEnforcesFacility()
+    {
+        using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
+        var profile=db.Model.FindEntityType(typeof(HemoPhysicianProfile))!;
+        var admission=db.Model.FindEntityType(typeof(PatientAdmission))!;
+        Assert.True(admission.FindProperty(nameof(PatientAdmission.PhysicianUserGUID))!.IsNullable);
+        Assert.True(profile.FindProperty(nameof(HemoPhysicianProfile.Version))!.IsConcurrencyToken);
+        Assert.Contains(profile.GetKeys(),k=>k.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","UserGUID"}));
+        Assert.Contains(profile.GetIndexes(),i=>i.IsUnique&&i.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","MedicalCouncilNumber"}));
+        var fk=Assert.Single(admission.GetForeignKeys().Where(f=>f.PrincipalEntityType.ClrType==typeof(HemoPhysicianProfile)));
+        Assert.False(fk.IsRequired);
+        Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
+        Assert.Equal(new[]{"OrgLocationGUID","PhysicianUserGUID"},fk.Properties.Select(p=>p.Name));
+        Assert.Equal(new[]{"OrgLocationGUID","UserGUID"},fk.PrincipalKey.Properties.Select(p=>p.Name));
+        var sql=db.GetService<IMigrator>().GenerateScript("20261128010000_AddHemoQualityManagement","20261130200000_AddHemoPhysicianProfile");
+        Assert.Contains("CREATE TABLE [HemoPhysicianProfile]",sql);
+        Assert.Contains("ADD [PhysicianUserGUID] uniqueidentifier NULL",sql);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
+        Assert.DoesNotContain("DROP TABLE",sql);
+    }
+    [Fact]
     public void NewMigrationCanGenerateSql()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
@@ -52,6 +73,8 @@ public class AdmissionModelTests
             Assert.Empty(await db.Patient.AsNoTracking().ToListAsync());
             Assert.Empty(await db.PatientAdmission.AsNoTracking().ToListAsync());
             Assert.Empty(await db.PatientAdmissionReview.AsNoTracking().ToListAsync());
+            Assert.Contains("20261130200000_AddHemoPhysicianProfile",await db.Database.GetAppliedMigrationsAsync());
+            Assert.Empty(await db.HemoPhysicianProfile.AsNoTracking().ToListAsync());
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

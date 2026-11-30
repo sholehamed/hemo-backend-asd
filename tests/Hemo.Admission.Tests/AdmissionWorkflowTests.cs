@@ -1,3 +1,4 @@
+using Application.Core.MasterData_core;
 using System.Security.Claims;
 using Application.Common.Exceptions;
 using Application.Common.Utility.Security;
@@ -110,6 +111,69 @@ public class AdmissionWorkflowTests
             http.Request.Headers["UserRole"]="910003";
             Assert.Equal(2,(await query.Handle(new PatientAdmissionStatsQuery(),ct)).Total);
             await Assert.ThrowsAsync<ForbiddenAccessException>(()=>create.Handle(command with{HisNumber="FIX-03"},ct));
+
+            // R05: the entire legacy admission workflow above runs with the nullable link absent.
+            Assert.Null(view.PhysicianUserGuid);
+            var master=new PhysicianMasterDataHandler(roles,auth);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>master.Handle(new PhysicianProfilesQuery(),ct));
+            var doctor=new User{Username="fixture-physician",Password="fixture-not-a-login",FirstName="Fixture",LastName="Physician"};
+            var doctorRole=new Role{Name="Fixture clinical decision role",Gkey=910004,Path="/1/910004/",Level=2};
+            db.AddRange(doctor,doctorRole);
+            db.UserRole.Add(new UserRole{UserGUID=doctor.GUID,RoleGUID=doctorRole.GUID,OrgLocationGUID=orgA.GUID,Gkey=910004,Sign="fixture",ExpireDate=DateTime.Now.AddDays(1)});
+            var permissionPaths=new[]{"/Identity/BloodRequest/Decide","/Identity/HemoMasterData/PhysicianList","/Identity/HemoMasterData/PhysicianCandidates","/Identity/HemoMasterData/PhysicianLookup","/Identity/HemoMasterData/PhysicianCreate","/Identity/HemoMasterData/PhysicianEdit"};
+            for(var k=0;k<permissionPaths.Length;k++)
+            {
+                var endpoint=new Api{SubSystemGUID=subsystem.GUID,APITypeName="POST",DownstreamPathTemplate=permissionPaths[k],UpstreamPathTemplate=permissionPaths[k],Active=true,Title="R05 fixture "+k};
+                db.Api.Add(endpoint);
+                db.RoleAccess.Add(new RoleAccess{RoleGUID=k==0?doctorRole.GUID:admin.GUID,MenuGUID=menu.GUID,ApiGUID=endpoint.GUID,Gkey=920001+k,Path="/"+(920001+k)+"/",Level=1});
+            }
+            await db.SaveChangesAsync(ct);
+            http.Request.Headers["UserRole"]="910001";
+            var candidatePage=await master.Handle(new PhysicianCandidatesQuery(),ct);
+            Assert.Equal(doctor.GUID,Assert.Single(candidatePage.Data).UserGuid);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new CreatePhysicianProfileCommand(actor.GUID,"NO-GRANT"),ct));
+            var profileId=await master.Handle(new CreatePhysicianProfileCommand(doctor.GUID,"۱۲۳ ۴","Fixture specialty"),ct);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new CreatePhysicianProfileCommand(doctor.GUID,"OTHER"),ct));
+            Assert.Empty((await master.Handle(new PhysicianCandidatesQuery(),ct)).Data);
+            var profile=Assert.Single((await master.Handle(new PhysicianProfilesQuery(),ct)).Data);
+            Assert.Equal(profileId,profile.Guid);Assert.Equal("1234",profile.MedicalCouncilNumber);Assert.True(profile.Selectable);
+            Assert.Equal(doctor.GUID,Assert.Single((await master.Handle(new PhysicianLookupQuery(),ct)).Data).UserGuid);
+
+            // New clients submit a user GUID; the supplied label cannot impersonate the doctor.
+            var linked=await create.Handle(command with{HisNumber="FIX-R05",Physician="untrusted label",PhysicianUserGuid=doctor.GUID},ct);
+            var linkedView=await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct);
+            Assert.Equal("Fixture Physician",linkedView.Physician);Assert.Equal(doctor.GUID,linkedView.PhysicianUserGuid);
+            Assert.Null((await query.Handle(new PatientAdmissionFindByIdQuery(guid),ct)).PhysicianUserGuid);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-NOT-DOCTOR",PhysicianUserGuid=actor.GUID},ct));
+            http.Request.Headers["UserRole"]="910002";
+            Assert.Empty((await master.Handle(new PhysicianLookupQuery(),ct)).Data);
+            Assert.Empty((await master.Handle(new PhysicianProfilesQuery(),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-CROSS-CENTER",PhysicianUserGuid=doctor.GUID},ct));
+            await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new EditPhysicianProfileCommand(profileId,"1234",null,false,profile.Version),ct));
+            http.Request.Headers["UserRole"]="910001";
+            await master.Handle(new EditPhysicianProfileCommand(profileId,"1234","Updated",false,profile.Version),ct);
+            var inactive=Assert.Single((await master.Handle(new PhysicianProfilesQuery(),ct)).Data);
+            Assert.False(inactive.Active);Assert.False(inactive.Selectable);
+            Assert.Empty((await master.Handle(new PhysicianLookupQuery(),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new EditPhysicianProfileCommand(profileId,"1234",null,true,profile.Version),ct));
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-INACTIVE",PhysicianUserGuid=doctor.GUID},ct));
+
+            // Legacy updates with the same snapshot preserve the link, even when no longer selectable.
+            await update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2",linkedView.Physician,null,null,null,linkedView.Version),ct);
+            var preserved=await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct);
+            Assert.Equal(doctor.GUID,preserved.PhysicianUserGuid);
+            Assert.Equal("Fixture Physician",preserved.Physician);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>update.Handle(new UpdateAdmissionCommand(linked,"Stale","1","Other",null,null,null,linkedView.Version),ct));
+            await update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2","Legacy physician",null,null,null,preserved.Version),ct);
+            var detached=await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct);
+            Assert.Null(detached.PhysicianUserGuid);Assert.Equal("Legacy physician",detached.Physician);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2","Fake",null,null,null,detached.Version,doctor.GUID),ct));
+            Assert.Equal("Legacy physician",(await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct)).Physician);
+            await master.Handle(new EditPhysicianProfileCommand(profileId,"1234","Updated",true,inactive.Version),ct);
+            var again=Assert.Single((await master.Handle(new PhysicianLookupQuery(),ct)).Data);
+            Assert.Equal(doctor.GUID,again.UserGuid);
+            await update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2","Fake",null,null,null,detached.Version,doctor.GUID),ct);
+            Assert.Equal("Fixture Physician",(await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct)).Physician);
         }
         finally {await db.Database.EnsureDeletedAsync(ct);}
     }

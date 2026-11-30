@@ -69,6 +69,51 @@ public class HemoDemoSeedTests
     }
 
     [Fact]
+    [Trait("Category","SqlServer")]
+    public async Task MasterDataSeedIsOptInRepeatableAndIsolatesManagementGrants()
+    {
+        var connection=Environment.GetEnvironmentVariable("HEMO_TEST_SQL");Assert.False(string.IsNullOrWhiteSpace(connection));
+        var cs=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection){InitialCatalog="Hemo_R05_"+Guid.NewGuid().ToString("N")};
+        var auth=new AuthService(new HttpContextAccessor());
+        var options=new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlServer(cs.ConnectionString)
+            .AddInterceptors(new Audit(),new DispatchDomainEventsInterceptor(null!)).Options;
+        await using var db=new ApplicationDbContext(options,auth);var ct=CancellationToken.None;
+        try
+        {
+            await db.Database.MigrateAsync(ct);
+            var accounts=HemoDemoSeed.DemoAccounts(true,false);
+            var settings=accounts.Append(HemoMasterDataDemoSeed.Manager).ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
+            settings["HemoSeed:IncludeBloodRequests"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);
+            Assert.Empty(await db.HemoPhysicianProfile.ToListAsync(ct));
+            Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.Path,ct));
+            var before=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeMasterData"]="true";
+            var cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var doctor=await db.User.SingleAsync(x=>x.Username=="hemo.doctor",ct);
+            var p=Assert.Single(await db.HemoPhysicianProfile.ToListAsync(ct));Assert.Equal(doctor.GUID,p.UserGUID);
+            Assert.Equal("DEMO-R05-DOCTOR",p.MedicalCouncilNumber);
+            var manager=await db.User.SingleAsync(x=>x.Username==HemoMasterDataDemoSeed.Manager.Username,ct);
+            var assignment=Assert.Single(await HemoLoginContext.EligibleRoles(db,manager.GUID,DateTime.Now).ToListAsync(ct));
+            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==assignment.RoleGUID).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(6,grants.Count);
+            Assert.All(grants,x=>{Assert.NotNull(x.ApiGUID);Assert.StartsWith("/Identity/HemoMasterData/",x.Api!.DownstreamPathTemplate);});
+            var added=await db.RoleAccess.Where(x=>x.Menu.routerLink==HemoMasterDataDemoSeed.LookupMenuPath).Include(x=>x.Role).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(4,added.Count);
+            Assert.All(added,x=>{Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor"});Assert.Contains(x.Api!.DownstreamPathTemplate,new[]{"/Identity/HemoMasterData/Capabilities","/Identity/HemoMasterData/PhysicianLookup"});});
+            Assert.True(before.SetEquals(await db.RoleAccess.Where(x=>x.Menu.routerLink!=HemoMasterDataDemoSeed.Path&&x.Menu.routerLink!=HemoMasterDataDemoSeed.LookupMenuPath).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            p.Active=false;await db.SaveChangesAsync(ct);
+            var count=await db.RoleAccess.CountAsync(ct);var users=await db.User.CountAsync(ct);
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
+            Assert.False(Assert.Single(await db.HemoPhysicianProfile.ToListAsync(ct)).Active);
+            Assert.Empty(await db.PatientAdmission.ToListAsync(ct));
+        }
+        finally{await db.Database.EnsureDeletedAsync(ct);}
+    }
+
+    [Fact]
     public void AdmissionRoutePolicyRequiresExistingEndpointPermissions()
     {
         Assert.Equal(8,HemoAdmissionRouteSeed.Routes.Length);

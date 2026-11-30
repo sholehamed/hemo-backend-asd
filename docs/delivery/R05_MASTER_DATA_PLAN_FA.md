@@ -49,3 +49,7 @@
 
 ### اصلاح CI روی 9233ca15
 - مرورگر R03 (46497385011) سبز، تست‌های غیر SQL 122/122 و SQL 19/20. شکست در AdmissionWorkflowTests هنگام PhysicianCandidates: EF Core نمی‌توانست Distinct و OrderBy روی positional record DTO را ترجمه کند. projection هر سه فهرست به scalar anonymous type تغییر یافت؛ فیلتر مرکز، grant، جستجو، Distinct، شمارش و صفحه‌بندی همچنان SQL هستند و فقط ردیف‌های همان صفحه پس از materialization به DTO تبدیل می‌شوند. تست شکست‌خورده حفظ شد؛ تست‌های جستجو و صفحه‌بندی نیز افزوده شدند. نتیجه CI جدید هنوز NOT_RUN است.
+
+## R05-01B / Seed
+- CI 1cb362e0: هر دو Workflow سبز (46498311502 و 46498311648). R05-01A پذیرفته در شاخه، نه main.
+- opt-in مستقل HemoSeed:IncludeMasterData فقط در مسیر آموزشی HEMO. حساب جدید MasterDataManager فقط ۶ مجوز این ماژول دارد و به پذیرش/تصمیم بالینی دسترسی جدید نمی‌گیرد. پذیرش و مسئول پذیرش فقط Capabilities و Lookup دریافت می‌کنند. HemoLoginContext اختصاصی HEMO یک مسیر مدیریت جدید می‌شناسد؛ Identity مشترک دست‌نخورده. پروفایل ساختگی پزشک موجود hemo.doctor، بدون بازنویسی یا فعال‌سازی مجدد در seed تکراری. تست SQL مستقل شامل idempotency و حفظ grantهای قدیمی. UI و CI جدید هنوز تکمیل/تأیید نشده.

@@ -131,6 +131,10 @@ public class AdmissionWorkflowTests
             http.Request.Headers["UserRole"]="910001";
             var candidatePage=await master.Handle(new PhysicianCandidatesQuery(),ct);
             Assert.Equal(doctor.GUID,Assert.Single(candidatePage.Data).UserGuid);
+            Assert.Equal(doctor.GUID,Assert.Single((await master.Handle(new PhysicianCandidatesQuery("Physician",1,1),ct)).Data).UserGuid);
+            Assert.Empty((await master.Handle(new PhysicianCandidatesQuery("not-found",1,1),ct)).Data);
+            var candidateSecond=await master.Handle(new PhysicianCandidatesQuery(null,2,1),ct);
+            Assert.Empty(candidateSecond.Data);Assert.Equal(1,candidateSecond.TotalCount);
             await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new CreatePhysicianProfileCommand(actor.GUID,"NO-GRANT"),ct));
             var profileId=await master.Handle(new CreatePhysicianProfileCommand(doctor.GUID,"۱۲۳ ۴","Fixture specialty"),ct);
             await Assert.ThrowsAsync<ServiceExeption>(()=>master.Handle(new CreatePhysicianProfileCommand(doctor.GUID,"OTHER"),ct));
@@ -138,6 +142,10 @@ public class AdmissionWorkflowTests
             var profile=Assert.Single((await master.Handle(new PhysicianProfilesQuery(),ct)).Data);
             Assert.Equal(profileId,profile.Guid);Assert.Equal("1234",profile.MedicalCouncilNumber);Assert.True(profile.Selectable);
             Assert.Equal(doctor.GUID,Assert.Single((await master.Handle(new PhysicianLookupQuery(),ct)).Data).UserGuid);
+            Assert.Equal(doctor.GUID,Assert.Single((await master.Handle(new PhysicianLookupQuery("1234",1,1),ct)).Data).UserGuid);
+            Assert.Empty((await master.Handle(new PhysicianLookupQuery("not-found",1,1),ct)).Data);
+            Assert.Equal(profileId,Assert.Single((await master.Handle(new PhysicianProfilesQuery("1234",true,1,1),ct)).Data).Guid);
+            Assert.Empty((await master.Handle(new PhysicianProfilesQuery("not-found",true,1,1),ct)).Data);
 
             // New clients submit a user GUID; the supplied label cannot impersonate the doctor.
             var linked=await create.Handle(command with{HisNumber="FIX-R05",Physician="untrusted label",PhysicianUserGuid=doctor.GUID},ct);

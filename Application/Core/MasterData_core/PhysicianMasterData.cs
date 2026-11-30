@@ -92,27 +92,32 @@ public class PhysicianMasterDataHandler(UserRoleService roles,AuthService auth):
         if(s.Length>0)q=q.Where(x=>x.Name.Contains(s)||x.Profile.MedicalCouncilNumber.Contains(s));
         if(r.Active.HasValue)q=q.Where(x=>x.Profile.Active==r.Active.Value);
         var eligible=PhysicianDirectory.Eligible(Db,a.OrgLocationGUID);
-        return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.Profile.GUID)
-            .Select(x=>new PhysicianProfileRow(x.Profile.GUID,x.Profile.UserGUID,x.Name,x.Profile.MedicalCouncilNumber,x.Profile.Specialty,x.Profile.Active,
-                x.Profile.Active&&eligible.Any(y=>y.UserGUID==x.Profile.UserGUID),x.Profile.Version)),r.PageNumber,r.PageSize,ct);
+        var rows=await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.Profile.GUID)
+            .Select(x=>new {x.Profile.GUID,x.Profile.UserGUID,x.Name,x.Profile.MedicalCouncilNumber,x.Profile.Specialty,x.Profile.Active,
+                Selectable=x.Profile.Active&&eligible.Any(y=>y.UserGUID==x.Profile.UserGUID),x.Profile.Version}),r.PageNumber,r.PageSize,ct);
+        return new PaginatedList<PhysicianProfileRow>(rows.Data.Select(x=>new PhysicianProfileRow(x.GUID,x.UserGUID,x.Name,x.MedicalCouncilNumber,x.Specialty,x.Active,x.Selectable,x.Version)).ToList(),rows.TotalCount,rows.PageNumber,Math.Clamp(r.PageSize,1,100));
     }
     public async Task<PaginatedList<PhysicianCandidate>> Handle(PhysicianCandidatesQuery r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/PhysicianCandidates",ct);
         var q=PhysicianDirectory.Eligible(Db,a.OrgLocationGUID)
             .Where(x=>!Db.HemoPhysicianProfile.IgnoreQueryFilters().Any(p=>p.OrgLocationGUID==a.OrgLocationGUID&&p.UserGUID==x.UserGUID))
-            .Select(x=>new PhysicianCandidate(x.UserGUID,x.User.FirstName+" "+x.User.LastName)).Distinct();
+            .Select(x=>new {x.UserGUID,Name=x.User.FirstName+" "+x.User.LastName}).Distinct();
         var s=Text(r.Search);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s));
-        return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.UserGuid),r.PageNumber,r.PageSize,ct);
+        // EF Core cannot compose Distinct/OrderBy/Where over a positional DTO constructor.
+        // Keep the entire query in SQL using a scalar projection; map only the returned page.
+        var rows=await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.UserGUID),r.PageNumber,r.PageSize,ct);
+        return new PaginatedList<PhysicianCandidate>(rows.Data.Select(x=>new PhysicianCandidate(x.UserGUID,x.Name)).ToList(),rows.TotalCount,rows.PageNumber,Math.Clamp(r.PageSize,1,100));
     }
     public async Task<PaginatedList<PhysicianLookupRow>> Handle(PhysicianLookupQuery r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/PhysicianLookup",ct);
         var q=PhysicianDirectory.Selectable(Db,a.OrgLocationGUID)
-            .Select(x=>new PhysicianLookupRow(x.UserGUID,x.User.FirstName+" "+x.User.LastName,x.MedicalCouncilNumber,x.Specialty));
+            .Select(x=>new {x.UserGUID,Name=x.User.FirstName+" "+x.User.LastName,x.MedicalCouncilNumber,x.Specialty});
         q=q.Where(x=>x.Name.Trim().Length<=100&&x.Name.Trim().Length>0);
         var s=Text(r.Search);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s)||x.MedicalCouncilNumber.Contains(s));
-        return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.UserGuid),r.PageNumber,r.PageSize,ct);
+        var rows=await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.UserGUID),r.PageNumber,r.PageSize,ct);
+        return new PaginatedList<PhysicianLookupRow>(rows.Data.Select(x=>new PhysicianLookupRow(x.UserGUID,x.Name,x.MedicalCouncilNumber,x.Specialty)).ToList(),rows.TotalCount,rows.PageNumber,Math.Clamp(r.PageSize,1,100));
     }
     private static string Council(string? s)
     {

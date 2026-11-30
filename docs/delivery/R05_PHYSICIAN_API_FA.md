@@ -1,0 +1,15 @@
+# R05-01A — API پروفایل پزشک و پیوند پذیرش
+پایه: /Identity/HemoMasterData، Bearer + UserRole + TokenKey معتبر مثل HEMO موجود. هر POST مجوز صریح Api/RoleAccess/MenuApi همان عملیات لازم دارد؛ تغییر نقش/مرکز یا SuperAdmin فاقد grant به تنهایی دسترسی نمی‌دهد. Capabilities تنها مجوزهای نقش جاری را گزارش می‌دهد؛ دسترسی gateway نیز باید provision شود.
+| Method/Path | Request | Response |
+|---|---|---|
+| GET Capabilities | - | dictionary physicianList/Candidates/Lookup/Create/Edit |
+| POST PhysicianList | search?, active?, pageNumber=1,pageSize=20 | PaginatedList<PhysicianProfileRow>؛ فعال و غیرفعال |
+| POST PhysicianCandidates | search?,pageNumber,pageSize | PaginatedList<{userGuid,name}>؛ فقط کاربر دارای مجوز صریح Decide در همین مرکز بدون پروفایل |
+| POST PhysicianLookup | search?,pageNumber,pageSize | PaginatedList<{userGuid,name,medicalCouncilNumber,specialty}>؛ فقط فعال/واجد شرایط |
+| POST PhysicianCreate | userGuid,medicalCouncilNumber,specialty? | GUID پروفایل؛ Active=true |
+| POST PhysicianEdit | guid,medicalCouncilNumber,specialty?,active,version | 204 |
+شماره نظام پزشکی از لحاظ خالی/طول/یکتایی مرکز کنترل و ارقام فارسی/عربی و فاصله نرمال می‌شوند؛ صحت حرفه‌ای توسط مدیر مجاز مستند شود. تخصص متن اختیاری تا تصمیم درباره catalog. تغییر UserGUID/OrgLocationGUID و حذف وجود ندارد؛ شماره و پروفایل یکتا حتی غیرفعال. Rowversion هشت بایت، خطای نسخه قدیمی و تکرار. حساب حذف‌شده در فهرست مدیریت با عنوان عدم دسترسی دیده می‌شود؛ هیچ password/کد ملی/موبایل برنمی‌گردد.
+## پذیرش
+POST/PUT قبلی /Identity/PatientAdmission اکنون physicianUserGuid اختیاری می‌پذیرند؛ در پاسخ AdmissionView نیز اضافه شده. عدم ارسال شناسه و physician متنی مانند قبل. انتخاب شناسه جدید فقط پروفایل فعال و UserRole دارای Decide صریح در مرکز جاری؛ نام از User و حداکثر ۱۰۰ کاراکتر. FK ترکیبی مرکز/کاربر حتی در SQL مانع پیوند بین مراکز است. در PUT اگر شناسه همان شناسه قبلی باشد snapshot قبلی حفظ می‌شود (حتی غیرفعال)، اگر شناسه ارسال نشود و نام تغییر کند لینک پاک می‌شود؛ در سایر موارد لینک قبلی حفظ. کلید جدید nullable و Migration افزایشی است. هیچ backfill خودکار یا تغییر به داده‌های قدیمی وجود ندارد. منطق نسخه و invalidation آمادگی ترخیص قبلی حفظ شده. هیچ تغییری در RequestApproval/Transition و شماره پزشکی ثبت‌شده در تصمیم پزشک تا R05-01B اعمال نشده.
+## وضعیت و Provision
+R05-01A هنوز Draft و NOT_RUN تا CI. منو/Seed آموزشی/فرانت و provisioning تولیدی در R05-01B؛ تا آن مرحله API جدید نباید در محیط واقعی فعال شود. نسخه قبلی فرانت همچنان کار می‌کند. مسیرهای جدید در قرارداد R02 ۶۲ مسیر وارد نشده‌اند تا مجوز/منو همزمان تکمیل شوند.

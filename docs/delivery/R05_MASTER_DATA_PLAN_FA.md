@@ -1,0 +1,43 @@
+# R05 — مدیریت اطلاعات پایه HEMO و حفظ سازگاری گردش‌ها
+مبنا: Backend main 1db5d4b8107e4b826294a9999a4bb7d42ab959e8؛ Frontend main afa37b3194431d80d50a0f9ff8bd87e553ad133c (PRهای 38 و 39 ادغام شدند).
+وضعیت: برنامه اجرایی پیش از تغییر کد. نتیجه تست R05 هنوز NOT_RUN است.
+
+## منابع و اولویت
+- [تصمیم الزام‌آور مالک](../HEMO_ASD_SCOPE_OVERRIDE_FA.md): Identity، CORS، pipeline، middleware، ConnectionString و Seed مشترک خارج از محدوده.
+- [راهبرد توسعه](../HEMO_ASD_DEVELOPMENT_GUIDE_FA.md)، [مدل/روند مرجع](../reference/HEMO_WORKFLOWS_AND_DATA_MODEL_FA.md)، [پذیرش](../admission/API_FA.md)، [درخواست خون](../blood-requests/API_FA.md)، [بانک](../blood-bank/API_FA.md)، [تزریق](../transfusion/API_FA.md)، [هموویژیلانس](../hemovigilance/API_FA.md)، [کیفیت](../quality/API_FA.md)، [دروازه پذیرش](R03_FINAL_HANDOVER_FA.md).
+- سند Raw/مدل قدیمی مرجع کشف نیاز است، نه مجوز تغییر قواعد بالینی. تطابق با سورس ASD مقدم است.
+
+## ممیزی منبع داده و مسیر مدیریت (مرحله اول)
+| گروه | منبع فعلی | تصمیم |
+|---|---|---|
+| OrgLocation, OrgLocationType, User, Role, UserRole, RoleAccess, Menu, Api, MenuApi, SubSystem | زیرساخت شرکت | استفاده مجدد؛ بدون بازنویسی Identity |
+| HemoEquipment, HemoFacilityProfile | CRUD/عملیات کیفیت | حفظ؛ اتصال مرجع در مرحله بعد |
+| Patient, PatientAdmission, PatientAdmissionReview | پذیرش/اصلاح/بررسی | حفظ و توسعه افزایشی |
+| BloodRequest, BloodRequestItem, RequestClinicalData, RequestApproval | درخواست و تصمیم | حفظ ثبت مسئول واقعی و snapshot تصمیم |
+| BankBloodUnit, BankCompatibilityTest, BankTemperatureLog, BankUnitEvent | دریافت، آزمایش، دما و رویداد | بدون CRUD مستقیم تاریخچه |
+| BloodTransfer, BloodTransferEvent, BloodTransferVital | تحویل/تزریق/پایش | بدون تغییر transition |
+| HemoReaction, HemoReactionEvent, HemoCapa, HemoReport | واکنش/RCA/CAPA/آرشیو | بدون بازنویسی رویداد یا snapshot |
+| HemoEquipmentEvent, HemoEquipmentIncident, HemoQualityRecord, HemoQualityLine, HemoQualityEvent, HemoFacilityProfileEvent | کیفیت/تجهیزات | مدیریت از فرم مالک؛ لاگ تغییرناپذیر |
+| Physician, Ward, BedNumber, Insurance در پذیرش | رشته آزاد | شناسه اختیاری و snapshot؛ بدون تطبیق حدسی |
+| Ward در HemoEquipment/HemoQualityRecord، گزارش‌های بخش | رشته آزاد | بررسی وابستگی در R05-02؛ حفظ گزارش‌های قدیم |
+| EquipmentCode در BankBloodUnit/BankTemperatureLog | کد رشته‌ای | اتصال تدریجی به تجهیز موجود؛ بدون تغییر خودکار قواعد قرنطینه |
+| ProductCode, BloodGroup, AdmissionType, diagnosis/severity/status/action | کدهای ثابت اعتبارسنجی/گردش | catalog بالینی فقط تحت سیاست مصوب؛ نه CRUD آزاد وضعیت |
+| منابع تأمین، بیمه، انواع تجهیز، شیفت، معرف QC، قالب ممیزی | رشته/کد/JSON | اولویت‌بندی اطلاعات قابل مدیریت مرکز؛ نیازمند تأیید دامنه |
+| سایر جداول Identity/تیکت/فروش/OTP/SSO | زیرساخت مشترک | خارج از تغییر؛ ممیزی UI مستقل در صورت نیاز |
+
+## مراحل و Gate
+1. R05-01A: پروفایل پزشک متعلق به User و OrgLocation؛ شماره نظام پزشکی و تخصص اختیاری، فعال/غیرفعال، rowversion، FK Restrict؛ پیوند اختیاری پذیرش و قرارداد قدیمی. بدون تطبیق نام یا شماره پزشکی تاریخی. Query/Command، مجوز، ثبت مدیریت و انتخاب پزشک در ادامه همین slice.
+2. R05-01B: صفحات مدیریت/انتخاب پزشک، Seed مستقل آموزشی، manifest/منو/مجوز، اتصال UI پذیرش با حفظ fallback قدیمی، تست end-to-end و راهنمای کاربر. شماره نظام پزشکی تصمیم پزشک تا تکمیل قرارداد و تأیید سیاست موجود unchanged.
+3. R05-02: بخش/اتاق/تخت در محدوده مرکز، یکتایی و سلسله‌مراتب، CRUD و deactivate، migration additive، snapshot و فیلترهای قدیمی؛ عدم تغییر مفهوم OrgLocation یا Department تیکت.
+4. R05-03: بیمه، منابع تأمین و اتصال شناسنامه تجهیزات؛ بدون تغییر الگوریتم تخصیص/قرنطینه.
+5. R05-04: ارزیابی catalogهای بالینی/کیفیت و فقط موارد مجاز؛ تفکیک کدهای ثابت گردش از مرجع قابل مدیریت، تطبیق داده‌های قدیمی به صورت صریح و قابل ممیزی.
+6. R05-05: UAT مجزا، SQL migration از نسخه R04، همه CI و تست مرورگر نقش‌ها، گزارش مقایسه، rollback، راهنمای نصب/مدیر/کاربر.
+
+## قواعد سازگاری
+- ابتدا Expand: جدول و FK nullable، داده‌های فعلی دست‌نخورده، migration هیچ UPDATE/DELETE روی پرونده قدیمی ندارد. هیچ seed پزشکی واقعی یا تطبیق خودکار نام ایجاد نمی‌شود.
+- پزشک هویت جدید نیست. پروفایل حرفه‌ای مرکز به User موجود متصل است؛ ثبت پروفایل به معنی اعطای نقش نیست. نام نقش معیار صلاحیت نیست؛ نقش/assignment معتبر همان مرکز و grant صریح Decide کنترل می‌شود. حساب قفل/منقضی/حذف/مسدود یا پروفایل غیرفعال برای انتخاب جدید مجاز نیست.
+- Physician متن سابقه باقی می‌ماند؛ در انتخاب جدید سرور نام را از User می‌سازد. درخواست قدیمی بدون شناسه همچنان کار می‌کند. در ویرایش قدیمی اگر متن پزشک عوض نشود پیوند قبلی حفظ و اگر تغییر کند پیوند پاک می‌شود تا ارجاع غلط باقی نماند. عدم بازنویسی نام تاریخی با تغییر پروفایل. تغییر مشخصات پذیرش همان invalidation/rowversion فعلی را دارد.
+- هیچ تغییری در مجوز پزشک برای تصمیم/رد/بازگشت، مالکیت درخواست، چک‌لیست، تخصیص، تزریق، واکنش، ترخیص یا گزارش موجود بدون تست مجزا.
+- اضافه شدن نقش مدیریت داده پایه از طریق مکانیزم موجود Api/MenuApi/RoleAccess؛ production provisioning مستقل و مصوب، demo فقط Development. نسخه قدیم front روی backend افزایشی کار می‌کند؛ front جدید فقط پس از backend سازگار.
+- حذف فیزیکی پروفایل/مرجع ممنوع؛ غیرفعال کردن مانع انتخاب جدید نه خواندن تاریخچه. پزشک مرتبط با پذیرش، پزشک ثبت‌کننده تصمیم و شاهد سه مفهوم مستقل‌اند؛ هیچ محدودیت جدیدی بر پزشک تصمیم‌گیر بر اساس پزشک معالج اعمال نمی‌شود.
+- rollout: backup/restore و SQL واقعی ایزوله، ثبت SHA دو repo، کنترل migration pending changes، تست همه گردش‌های قبلی، UAT. rollback اول UI؛ downgrade schema فقط با backup و تأیید مالک پس از بررسی داده‌های جدید.

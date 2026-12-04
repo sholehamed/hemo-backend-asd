@@ -61,6 +61,11 @@ public class CreateUserRoleCommandHandler : IRequestHandler<CreateUserRoleComman
             throw new ServiceExeption("امکان ایجاد دسترسی برای زیر مجموعه های فاتحان عصر تدبیر امکان پذیر نیست!");
         }
 
+        // Persist the first assignment marker in the same SaveChanges as the assignment.
+        // Also cover creation by the original SuperAdmin, without modifying legacy markers.
+        var user=await UserRoleService.db.User.SingleOrDefaultAsync(u=>u.GUID==entity.UserGUID,cancellationToken);
+        if(user!=null&&user.ConvertID==HemoAdminPolicy.UserMarker(entity.OrgLocationGUID))
+            user.ConvertID=HemoAdminPolicy.AssignedUserMarker(entity.OrgLocationGUID);
         UserRoleService.Table.Add(entity);
 
         await UserRoleService.SaveChangesAsync(cancellationToken);

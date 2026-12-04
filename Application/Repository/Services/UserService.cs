@@ -379,6 +379,27 @@ public class UserService : BaseRepository<User>
         }
     }
 
+    public async Task<Guid> CreateHemoManagedUser(User entity, Guid org, CancellationToken ct)
+    {
+        var username=entity.Username?.Trim().ToLowerInvariant();
+        var email=string.IsNullOrWhiteSpace(entity.Email)?null:entity.Email.Trim().ToLowerInvariant();
+        if(string.IsNullOrWhiteSpace(username)||string.IsNullOrWhiteSpace(entity.FirstName)||string.IsNullOrWhiteSpace(entity.LastName)||
+            string.IsNullOrWhiteSpace(entity.Password)||entity.Password.Length<12||entity.Password.Length>256||
+            await db.PasswordBlockList.AnyAsync(p=>p.Password==entity.Password,ct))
+            throw new ServiceExeption("اطلاعات کاربر یا رمز عبور معتبر نیست.");
+        if(await db.User.IgnoreQueryFilters().AnyAsync(u=>u.Username==username||(email!=null&&u.Email==email),ct))
+            throw new ServiceExeption("نام کاربری یا ایمیل قبلا ثبت شده است.");
+        if(!await Shahkar.CheckForProvisioning(entity.Nationalcode!,entity.Mobile!,true))
+            throw new ServiceExeption("کد ملی و شماره موبایل مطابقت ندارد.");
+        var user=new User{Username=username,Email=email,Mobile=entity.Mobile,FirstName=entity.FirstName.Trim(),
+            LastName=entity.LastName.Trim(),Nationalcode=entity.Nationalcode,ForceChangePassword=true,MobileIsConfirm=false,
+            ConvertID=Application.Core.MasterData_core.HemoAdminPolicy.UserMarker(org)};
+        user.Password=HashPassword(user.GUID,entity.Password);
+        db.User.Add(user);
+        await SaveChangesAsync(ct);
+        return user.GUID;
+    }
+
     public async Task<(Guid UserGUID, Guid OrglocationGUID)> CreateUser(string Username, string Password,
         string FirstName,
         string LastName, string Email, string Mobile, Guid OrgLocationTypeGUID, string OrgLocationName,

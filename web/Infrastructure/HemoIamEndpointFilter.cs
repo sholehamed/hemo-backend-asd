@@ -50,19 +50,33 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         if(!await roles.db.RoleAccess.AnyAsync(a=>a.RoleGUID==actor.RoleGuid&&
             (a.ApiGUID.HasValue&&apis.Any(x=>x.GUID==a.ApiGUID.Value)||!a.ApiGUID.HasValue&&a.Menu.MenuApis.Any(x=>apis.Any(y=>y.GUID==x.ApiGUID))),ct))
             return Results.Forbid();
+        var hemoAdmin=await HemoAdminPolicy.IsAdmin(roles.db,actor,ct);
         if(normalized.StartsWith("/identity/user/")||normalized=="/identity/user")
         {
             var target=context.Arguments.Select(x=>x switch {
                 UpdateUserCommand v=>v.GUID,UserBlockUserCommand v=>v.GUID,UserLockUserCommand v=>v.GUID,
                 UserLogoutByAdminCommand v=>v.GUID,Guid v=>v,_=>Guid.Empty}).FirstOrDefault(x=>x!=Guid.Empty);
-            if(target!=Guid.Empty&&(!await roles.db.UserRole.AnyAsync(r=>r.UserGUID==target&&r.OrgLocationGUID==actor.OrgLocationGUID,ct)||
+            if(hemoAdmin&&target!=Guid.Empty)
+            {
+                await HemoAdminPolicy.RequireUser(roles.db,actor,target,ct);
+                if(method=="delete")
+                {
+                    // Clinical history must retain its actor. Delete only a never-assigned new account.
+                    var marker=HemoAdminPolicy.UserMarker(actor.OrgLocationGUID);
+                    if(!await roles.db.User.AnyAsync(u=>u.GUID==target&&u.ConvertID==marker,ct)||
+                       await roles.db.UserRole.IgnoreQueryFilters().AnyAsync(r=>r.UserGUID==target,ct)||
+                       await roles.db.HemoPhysicianProfile.IgnoreQueryFilters().AnyAsync(p=>p.UserGUID==target,ct))
+                        return Results.Forbid();
+                }
+            }
+            else if(target!=Guid.Empty&&(!await roles.db.UserRole.AnyAsync(r=>r.UserGUID==target&&r.OrgLocationGUID==actor.OrgLocationGUID,ct)||
                 await roles.db.UserRole.AnyAsync(r=>r.UserGUID==target&&(r.Role.Gkey<=2||r.Role.ConvertID==HemoAdminPolicy.Marker||r.OrgLocationGUID!=actor.OrgLocationGUID),ct)))
                 return Results.Forbid();
         }
         var assignedRole=context.Arguments.Select(x=>x switch {CreateUserRoleCommand v=>v.RoleGUID,UpdateUserRoleCommand v=>v.RoleGUID,_=>Guid.Empty}).FirstOrDefault(x=>x!=Guid.Empty);
         if(assignedRole!=Guid.Empty&&await roles.db.Role.AnyAsync(r=>r.GUID==assignedRole&&(r.Gkey<=2||r.ConvertID==HemoAdminPolicy.Marker),ct))
             return Results.Forbid();
-        if(await HemoAdminPolicy.IsAdmin(roles.db,actor,ct))
+        if(hemoAdmin)
         {
             // These legacy operations are not used by the scoped role editor.
             if(context.Arguments.Any(x=>x is UpdateRoleAccessCommand or RoleAccessUpdateAccessFromOrglocationCommand)||

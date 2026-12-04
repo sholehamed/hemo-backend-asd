@@ -16,6 +16,15 @@ public static class HemoAdminIamSeed
     public const string UserRoles="/Identity/UserManagement/UserRole/:UserGuid";
     public const string CreateUserRole="/Identity/UserManagement/UserRole/CreateUserRole/:UserGuid";
     public const string EditUserRole="/Identity/UserManagement/UserRole/ChangeUserRole/:UserGuid/:GUID";
+    public const string SystemSettings="/Identity/SystemSetting";
+    public const string Organization="/Identity/Organization";
+    public const string Menus=SystemSettings+"/Menu";
+    public const string Apis=SystemSettings+"/Api";
+    public const string MenuApis=SystemSettings+"/MenuApi";
+    public const string Subsystems=SystemSettings+"/SubSystem";
+    public const string Organizations=Organization+"/OrgLocation";
+    public const string OrganizationTypes=Organization+"/OrgLocationType";
+    public const string EditOrganization=Organizations+"/ChangeOrgLocation/:GUID";
     public static readonly (string Path,string Label,bool Visible,(string Method,string Api)[] Apis)[] Pages=[
       (Roles,"نقش‌ها",true,[("post","/Identity/Role/BindPaging"),("get","/Identity/Role/RoleFindAllTree"),("delete","/Identity/Role/{Guid}"),("put","/Identity/RoleAccess/CopyRoleAccess")]),
       (CreateRole,"ثبت نقش",false,[("post","/Identity/Role")]),
@@ -27,7 +36,14 @@ public static class HemoAdminIamSeed
       (EditUser,"ویرایش کاربر",false,[("get","/Identity/User/{Guid}"),("put","/Identity/User")]),
       (UserRoles,"نقش‌های کاربر",false,[("post","/Identity/UserRole/BindPaging"),("delete","/Identity/UserRole/{Guid}")]),
       (CreateUserRole,"انتساب نقش",false,[("post","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")]),
-      (EditUserRole,"ویرایش انتساب",false,[("get","/Identity/UserRole/{Guid}"),("put","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")])
+      (EditUserRole,"ویرایش انتساب",false,[("get","/Identity/UserRole/{Guid}"),("put","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")]),
+      (Menus,"منوها",true,[("post","/Identity/Menu/BindPaging")]),
+      (Apis,"APIها",true,[("post","/Identity/Api/BindPaging")]),
+      (MenuApis,"ارتباط منو و API",true,[("post","/Identity/MenuApi/BindPaging")]),
+      (Subsystems,"زیرسیستم‌ها",true,[("post","/Identity/SubSystem/BindPaging")]),
+      (Organizations,"مرکز و سازمان",true,[("post","/Identity/OrgLocation/BindPaging")]),
+      (OrganizationTypes,"انواع سازمان",true,[("post","/Identity/OrgLocationType/BindPaging")]),
+      (EditOrganization,"ویرایش مشخصات مرکز",false,[("get","/Identity/OrgLocation/{Guid}"),("put","/Identity/OrgLocation")])
     ];
     internal static async Task ApplyAsync(ApplicationDbContext db,Guid role,Guid subsystem,CancellationToken ct)
     {
@@ -38,12 +54,30 @@ public static class HemoAdminIamSeed
             db.Menu.Add(root);await db.SaveChangesAsync(ct);
         }
         else if(root.IsPublic||!root.ShowInMenu||root.ConvertID!="HEMO-R06-IAM:root")throw new InvalidOperationException("Admin root conflict.");
+        // Separate the metadata/organization groups from the user-management group.
+        async Task<Menu> Section(string path,string label,string icon)
+        {
+            var key="HEMO-R06-IAM:section:"+path;
+            var section=await db.Menu.SingleOrDefaultAsync(m=>m.routerLink==path,ct);
+            if(section==null)
+            {
+                section=new Menu{routerLink=path,label=label,icon=icon,ShowInMenu=true,IsPublic=false,ConvertID=key};
+                db.Menu.Add(section);await db.SaveChangesAsync(ct);
+            }
+            else if(section.IsPublic||!section.ShowInMenu||section.ConvertID!=key)
+                throw new InvalidOperationException("Admin section conflict: "+path);
+            return section;
+        }
+        var settings=await Section("/hemo/admin/settings","تنظیمات سیستم","pi pi-cog");
+        var organization=await Section("/hemo/admin/organization","ساختار سازمانی","pi pi-building");
         foreach(var p in Pages)
         {
+            var parent=p.Path.StartsWith(SystemSettings+"/",StringComparison.Ordinal)?settings:
+                       p.Path.StartsWith(Organization+"/",StringComparison.Ordinal)?organization:root;
             var menu=await db.Menu.SingleOrDefaultAsync(m=>m.routerLink==p.Path,ct);
             if(menu==null)
             {
-                menu=new Menu{routerLink=p.Path,label=p.Label,icon="pi pi-users",ShowInMenu=p.Visible,IsPublic=false,PMenuGUID=root.GUID,ConvertID="HEMO-R06-IAM:"+p.Path};
+                menu=new Menu{routerLink=p.Path,label=p.Label,icon="pi pi-users",ShowInMenu=p.Visible,IsPublic=false,PMenuGUID=parent.GUID,ConvertID="HEMO-R06-IAM:"+p.Path};
                 db.Menu.Add(menu);await db.SaveChangesAsync(ct);
             }
             else if(menu.IsPublic||menu.ShowInMenu!=p.Visible)throw new InvalidOperationException("IAM menu visibility conflict: "+p.Path);

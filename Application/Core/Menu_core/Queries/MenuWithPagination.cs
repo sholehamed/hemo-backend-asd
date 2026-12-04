@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Menu_core.Queries;
 
@@ -51,9 +52,11 @@ public class
 {
     private readonly MenuService MenuService;
 
-    public MenuWithPaginationQueryHandler(MenuService MenuService)
+    private readonly UserRoleService roles;
+    public MenuWithPaginationQueryHandler(MenuService MenuService,UserRoleService roles)
     {
         this.MenuService = MenuService;
+        this.roles=roles;
     }
 
     public async Task<PaginatedList<MenuWithPaginationDTO>> Handle(MenuWithPaginationQuery request,
@@ -61,6 +64,9 @@ public class
     {
         
         IQueryable<Menu> queryable  = MenuService.Table;
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(MenuService.db,actor,cancellationToken))
+            queryable=HemoAdminPolicy.InspectableMenus(MenuService.db,actor);
 
         foreach (var Filter in request.Filters)
         {

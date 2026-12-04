@@ -1,5 +1,6 @@
 ﻿
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 using Application.Repository.Services;
 using System.Linq;
 
@@ -61,6 +62,8 @@ public class
         IQueryable<OrgLocation> queryable = OrgLocationService.Table
             .Where(a => a.Path.StartsWith(userRoleInfo.OrgLocationPath));
 
+        if(await HemoAdminPolicy.IsAdmin(OrgLocationService.db,userRoleInfo,cancellationToken))
+            queryable=queryable.Where(a=>a.GUID==userRoleInfo.OrgLocationGUID);
         return await request.ToPaging(queryable, OrgLocationService.mapper);
     }
 }

@@ -13,10 +13,12 @@ public record UserRoleGetCurrentUserRolesDTO : IMapFrom<UserRole>
     [PropConfig("کد")] public long Gkey { get; init; }
     [PropConfig("شرکت")] public string OrgLocationName { get; set; }
     [PropConfig("سازمان")] public string OrganizationName { get; set; }
+    public bool ScopedHemoAdmin { get; set; }
 
     public void Mapping(Profile profile)
     {
         profile.CreateMap<UserRole, UserRoleGetCurrentUserRolesDTO>()
+            .ForMember(dest=>dest.ScopedHemoAdmin,opt=>opt.MapFrom(src=>src.Role.Gkey>2&&src.Role.ConvertID==Application.Core.MasterData_core.HemoAdminPolicy.Marker&&src.Role.OrgLocationGUID==src.OrgLocationGUID))
             .ForMember(dest => dest.OrgLocationName, opt => opt.MapFrom(src => src.OrgLocation.Name))
             .ForMember(dest => dest.Name, opt => opt.MapFrom(src => src.Role.Name + " (" + src.OrgLocation.Name + ")"))
             ;

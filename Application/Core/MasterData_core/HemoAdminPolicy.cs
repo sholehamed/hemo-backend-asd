@@ -10,6 +10,34 @@ public static class HemoAdminPolicy
         =>db.Role.AnyAsync(r=>r.GUID==actor.RoleGuid&&r.Gkey>2&&r.OrgLocationGUID==actor.OrgLocationGUID&&r.ConvertID==Marker,ct);
     public static IQueryable<Role> ManagedRoles(IApplicationDbContext db,UserRoleInfo actor)
         =>db.Role.Where(r=>r.OrgLocationGUID==actor.OrgLocationGUID&&r.Gkey>2&&r.GUID!=actor.RoleGuid&&r.ConvertID!=Marker);
+    // Pending accounts use the existing conversion marker, not a second Identity store.
+    public static string UserMarker(Guid org)=>"HEMO-R06-USER:"+org.ToString("N");
+    public static IQueryable<Role> AssignableRoles(IApplicationDbContext db,UserRoleInfo actor)
+    {
+        var allowed=DelegableApis(db);
+        return ManagedRoles(db,actor).Where(r=>!db.RoleAccess.Any(g=>g.RoleGUID==r.GUID&&
+            (!g.ApiGUID.HasValue||!allowed.Any(a=>a.MenuGUID==g.MenuGUID&&a.ApiGUID==g.ApiGUID.Value))));
+    }
+    public static IQueryable<User> ManagedUsers(IApplicationDbContext db,UserRoleInfo actor)
+    {
+        var marker=UserMarker(actor.OrgLocationGUID);
+        var roles=AssignableRoles(db,actor);
+        return db.User.Where(u=>u.GUID!=actor.UserGuid&&
+            (u.ConvertID==marker||u.UserRoles.Any(r=>r.OrgLocationGUID==actor.OrgLocationGUID))&&
+            !u.UserRoles.Any(r=>r.OrgLocationGUID!=actor.OrgLocationGUID||!roles.Any(a=>a.GUID==r.RoleGUID))&&
+            !u.UserInvites.Any(i=>i.OrgLocationGUID!=actor.OrgLocationGUID&&i.UserAccepted==true&&i.OrgLocationAccepted==true)&&
+            !u.OrgLocations.Any(o=>o.GUID!=actor.OrgLocationGUID));
+    }
+    public static async Task RequireUser(IApplicationDbContext db,UserRoleInfo actor,Guid user,CancellationToken ct)
+    {
+        if(!await ManagedUsers(db,actor).AnyAsync(u=>u.GUID==user,ct))throw new ForbiddenAccessException();
+    }
+    public static async Task RequireAssignment(IApplicationDbContext db,UserRoleInfo actor,Guid user,Guid role,Guid org,CancellationToken ct)
+    {
+        await RequireUser(db,actor,user,ct);
+        if(org!=actor.OrgLocationGUID||!await AssignableRoles(db,actor).AnyAsync(r=>r.GUID==role,ct))
+            throw new ForbiddenAccessException();
+    }
     public static IQueryable<Menu> DelegableMenus(IApplicationDbContext db)
         =>db.Menu.Where(m=>!m.IsPublic&&m.routerLink!=null&&
             (m.routerLink=="/admission"||m.routerLink.StartsWith("/admission/")||

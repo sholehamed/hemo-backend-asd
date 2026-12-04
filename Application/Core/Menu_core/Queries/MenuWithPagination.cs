@@ -66,7 +66,10 @@ public class
         IQueryable<Menu> queryable  = MenuService.Table;
         var actor=await roles.GetUserRoleInfo();
         if(await HemoAdminPolicy.IsAdmin(MenuService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"label","icon","routerLink","gorder","showInMenu","isPublic");
             queryable=HemoAdminPolicy.InspectableMenus(MenuService.db,actor);
+        }
 
         var searchable=queryable;
         foreach (var Filter in request.Filters)

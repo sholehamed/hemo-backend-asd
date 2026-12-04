@@ -184,6 +184,18 @@ public class AdmissionWorkflowTests
             await update.Handle(new UpdateAdmissionCommand(linked,"Updated ward","2","Fake",null,null,null,detached.Version,doctor.GUID),ct);
             Assert.Equal("Fixture Physician",(await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct)).Physician);
 
+            // A caller allowed to edit admission is not automatically granted physician lookup.
+            var physicianLookupApi=await db.Api.SingleAsync(x=>x.DownstreamPathTemplate=="/Identity/HemoMasterData/PhysicianLookup",ct);
+            physicianLookupApi.Active=false;await db.SaveChangesAsync(ct);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>create.Handle(command with{HisNumber="FIX-NO-PHYSICIAN-GRANT",PhysicianUserGuid=doctor.GUID},ct));
+            var legacyWithoutGrant=await create.Handle(command with{HisNumber="FIX-LEGACY-NO-GRANT"},ct);
+            var legacyWithoutGrantView=await query.Handle(new PatientAdmissionFindByIdQuery(legacyWithoutGrant),ct);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>update.Handle(new UpdateAdmissionCommand(legacyWithoutGrant,"Fixture","1","Fake",null,null,null,legacyWithoutGrantView.Version,doctor.GUID),ct));
+            var historical=await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct);
+            await update.Handle(new UpdateAdmissionCommand(linked,historical.Ward,historical.BedNumber,historical.Physician,null,null,"Historical edit",historical.Version,doctor.GUID),ct);
+            Assert.Equal(doctor.GUID,(await query.Handle(new PatientAdmissionFindByIdQuery(linked),ct)).PhysicianUserGuid);
+            physicianLookupApi.Active=true;await db.SaveChangesAsync(ct);
+
             // R05-02: explicit per-operation grants, immutable hierarchy, server-resolved labels.
             var care=new CareLocationHandler(roles,auth);
             await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareLocationListQuery("Ward"),ct));

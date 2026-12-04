@@ -150,11 +150,11 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             {
                 var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 await db.Database.MigrateAsync();
-                var accounts=HemoDemoSeed.DemoAccounts(true,true,true,true,true).Append(HemoDemoSeed.DashboardManager).Append(HemoMasterDataDemoSeed.Manager);
+                var accounts=HemoDemoSeed.DemoAccounts(true,true,true,true,true).Append(HemoDemoSeed.DashboardManager).Append(HemoMasterDataDemoSeed.Admin);
                 var settings=accounts.ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
                 settings["HemoSeed:IncludeR02Pages"]="true";
                 settings["HemoSeed:IncludeDashboardSamples"]="true";
-                settings["HemoSeed:IncludeMasterData"]="true";
+                settings["HemoSeed:IncludeAdmin"]="true";
                 settings["HemoSeed:IncludeCareLocations"]="true";
                 settings["HemoSeed:IncludeReferenceCatalogs"]="true";
                 await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),CancellationToken.None);
@@ -507,7 +507,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor(manager);await Expect(await client.GetAsync(admission+"/"+id),HttpStatusCode.Forbidden);
             await Expect(await client.GetAsync(requests+"/"+req),HttpStatusCode.Forbidden);
             // R05 runs after the complete existing clinical workflow, with real JWT, API endpoints and SQL.
-            const string masterApi="/Identity/HemoMasterData",masterManager="hemo.masterdata.manager";
+            const string masterApi="/Identity/HemoMasterData",masterManager="hemo.admin";
             await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianList",new{}),HttpStatusCode.Forbidden);
             Actor(masterManager,unknownKey:true);
             await Expect(await client.GetAsync(masterApi+"/Capabilities"),HttpStatusCode.Unauthorized);
@@ -597,7 +597,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             if(browserEnabled)
             {
                 // Pass ephemeral credentials through stdin only. Never write them to disk, command line or logs.
-                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.masterdata.manager","hemo.bloodbank"}.ToDictionary(
+                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.admin","hemo.bloodbank"}.ToDictionary(
                     name=>name,name=>new{token=Token(name),role=actors[name].Role});
                 using var browser=new Process{StartInfo=new ProcessStartInfo("node"){
                     UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}};

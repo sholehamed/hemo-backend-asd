@@ -57,7 +57,10 @@ public class
         IQueryable<MenuApi> queryable = MenuApiService.Table;
         var actor=await roles.GetUserRoleInfo();
         if(await HemoAdminPolicy.IsAdmin(MenuApiService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"menu.label","api.title","api.upstreamPathTemplate","api.apiTypeName");
             queryable=HemoAdminPolicy.InspectableLinks(MenuApiService.db,actor);
+        }
         return await request.ToPaging( queryable,MenuApiService.mapper);
     }
 }

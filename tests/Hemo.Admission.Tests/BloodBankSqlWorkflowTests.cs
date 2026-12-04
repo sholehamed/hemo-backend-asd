@@ -176,8 +176,13 @@ public class BloodBankSqlWorkflowTests
             foreach(var suffix in new[]{"SupplySourceLookup","BankEquipmentLookup"}){
                 var path="/Identity/HemoMasterData/"+suffix;
                 var e=new Api{SubSystemGUID=sub.GUID,APITypeName="post",DownstreamPathTemplate=path,UpstreamPathTemplate=path,Active=true,Title=suffix};
-                db.Api.Add(e);db.RoleAccess.Add(new RoleAccess{RoleGUID=bankRole.RoleGUID,MenuGUID=bankMenu.GUID,ApiGUID=e.GUID});
+                db.Api.Add(e);
+                db.RoleAccess.Add(new RoleAccess{RoleGUID=bankRole.RoleGUID,MenuGUID=bankMenu.GUID,ApiGUID=e.GUID});
+                // RoleAccess.OnAdd derives Gkey and Path from persisted MAX(Gkey).
+                // Commit each fixture grant separately, as the existing demo seed does.
+                await db.SaveChangesAsync(ct);
             }
+            Assert.Equal(2,await db.RoleAccess.CountAsync(x=>x.RoleGUID==bankRole.RoleGUID&&x.MenuGUID==bankMenu.GUID&&x.ApiGUID.HasValue&&db.Api.Any(a=>a.GUID==x.ApiGUID&&(a.DownstreamPathTemplate=="/Identity/HemoMasterData/SupplySourceLookup"||a.DownstreamPathTemplate=="/Identity/HemoMasterData/BankEquipmentLookup")),ct));
             var source=new HemoSupplySource{OrgLocationGUID=bankRole.OrgLocationGUID,Name="Synthetic supplier"};
             var equipment=new HemoEquipment{OrgLocationGUID=bankRole.OrgLocationGUID,Code="FIX-REGISTERED",Name="Synthetic equipment",Category="Refrigerator",BrandModel="Fixture",Ward="Fixture",Status="Operational"};
             db.AddRange(source,equipment);await db.SaveChangesAsync(ct);db.ChangeTracker.Clear();

@@ -88,3 +88,6 @@
 
 ### اصلاح CI R05-03B
 - 0d7d94bf: هر دو CI (47372732768 و 47372732987) در کامپایل Application با CS0854 در EquipmentQueries.cs:33 شکست خوردند. Projection قبلی TemperatureView در Expression Tree آرگومان اختیاری تازه EquipmentGuid را ارسال نمی‌کرد؛ مقدار واقعی x.EquipmentGUID صریحاً اضافه شد، نه null ثابت. فیلترها و منطق عملیاتی و تست‌ها دست‌نخورده هستند. نتیجه CI جدید هنوز NOT_RUN.
+
+### اصلاح Fixture در CI SQL مرحله R05-03B
+- 1e891698: مرورگر (47374945214) سبز، admission CI (47374945217) در BloodBankSqlWorkflowTests به علت IX_RoleAccess_Gkey تکراری (78) شکست خورد. RoleAccess.OnAdd از MAX ثبت‌شده در DB کلید می‌سازد؛ دو grant fixture در یک SaveChanges کلید یکسان گرفته‌اند. همان الگوی seed موجود (SaveChanges جداگانه برای هر grant) در تست اعمال شد و ثبت هر دو grant نیز assert شد. زیرساخت شرکت، قید یکتایی و تمام assertionهای عملیاتی بدون تغییر. CI اصلاحی هنوز تأیید نشده.

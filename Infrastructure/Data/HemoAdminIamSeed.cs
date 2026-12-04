@@ -10,12 +10,24 @@ public static class HemoAdminIamSeed
     public const string EditRole=Roles+"/ChangeRole/:guid";
     public const string Access=Roles+"/RoleAccess/:RoleGUID";
     public const string CreateAccess=Roles+"/RoleAccess/CreateRoleAccess/:RoleGUID";
+    public const string Users="/Identity/UserManagement/User";
+    public const string CreateUser=Users+"/CreateUser";
+    public const string EditUser=Users+"/ChangeUser/:GUID";
+    public const string UserRoles="/Identity/UserManagement/UserRole/:UserGuid";
+    public const string CreateUserRole="/Identity/UserManagement/UserRole/CreateUserRole/:UserGuid";
+    public const string EditUserRole="/Identity/UserManagement/UserRole/ChangeUserRole/:UserGuid/:GUID";
     public static readonly (string Path,string Label,bool Visible,(string Method,string Api)[] Apis)[] Pages=[
       (Roles,"نقش‌ها",true,[("post","/Identity/Role/BindPaging"),("get","/Identity/Role/RoleFindAllTree"),("delete","/Identity/Role/{Guid}"),("put","/Identity/RoleAccess/CopyRoleAccess")]),
       (CreateRole,"ثبت نقش",false,[("post","/Identity/Role")]),
       (EditRole,"ویرایش نقش",false,[("get","/Identity/Role/{Guid}"),("put","/Identity/Role")]),
       (Access,"دسترسی‌های نقش",false,[("post","/Identity/RoleAccess/BindPaging"),("delete","/Identity/RoleAccess/{Guid}")]),
-      (CreateAccess,"ثبت دسترسی",false,[("post","/Identity/RoleAccess"),("get","/Identity/Menu/MenuBindTreeMenu"),("get","/Identity/MenuApi/BindByMenu/{MenuGUID}")])
+      (CreateAccess,"ثبت دسترسی",false,[("post","/Identity/RoleAccess"),("get","/Identity/Menu/MenuBindTreeMenu"),("get","/Identity/MenuApi/BindByMenu/{MenuGUID}")]),
+      (Users,"کاربران",true,[("post","/Identity/User/BindPaging"),("put","/Identity/User/UserBlockUser"),("put","/Identity/User/UserLockUser"),("delete","/Identity/User/{Guid}")]),
+      (CreateUser,"ثبت کاربر",false,[("post","/Identity/User")]),
+      (EditUser,"ویرایش کاربر",false,[("get","/Identity/User/{Guid}"),("put","/Identity/User")]),
+      (UserRoles,"نقش‌های کاربر",false,[("post","/Identity/UserRole/BindPaging"),("delete","/Identity/UserRole/{Guid}")]),
+      (CreateUserRole,"انتساب نقش",false,[("post","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")]),
+      (EditUserRole,"ویرایش انتساب",false,[("get","/Identity/UserRole/{Guid}"),("put","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")])
     ];
     internal static async Task ApplyAsync(ApplicationDbContext db,Guid role,Guid subsystem,CancellationToken ct)
     {

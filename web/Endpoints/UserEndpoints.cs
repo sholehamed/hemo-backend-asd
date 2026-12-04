@@ -23,7 +23,7 @@ public class User : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(UserFindAll, "FindAll")
             .MapGet(RefreshToken, "RefreshToken")
             .MapPost(GetUserWithPagination, "BindPaging")

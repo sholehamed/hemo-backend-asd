@@ -192,7 +192,7 @@ public class HemoDemoSeedTests
             Assert.Equal(admin.GUID,assignment.RoleGUID);
             Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
             var grants=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/hemo/master-data/")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
-            var iam=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/Identity/UserManagement/Role")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            var iam=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/Identity/UserManagement/")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
             Assert.Equal(HemoAdminIamSeed.Pages.Sum(p=>p.Apis.Length),iam.Count);
             Assert.All(iam,x=>{Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);});
             Assert.Equal(grants.Count+iam.Count,await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));

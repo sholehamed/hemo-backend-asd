@@ -43,7 +43,7 @@ public class UpdateUserRoleCommandHandler : IRequestHandler<UpdateUserRoleComman
 
     public async Task Handle(UpdateUserRoleCommand request, CancellationToken cancellationToken)
     {
-        //await RoleService.RoleIsValid(request.RoleGUID);
+        await RoleService.RoleIsValid(request.RoleGUID);
 
         UserRole? OldEntity = await UserRoleService.Table
             .FindAsync(request.GUID, cancellationToken);

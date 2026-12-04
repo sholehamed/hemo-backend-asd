@@ -42,6 +42,7 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
         var number = AdmissionRules.NormalizeIdentity(r.HisNumber);
         if (await admissions.Table.AnyAsync(x=>x.OrgLocationGUID==scope.OrgLocationGUID && x.HISNumber==number,ct))
             throw new ServiceExeption("شماره پرونده در این مرکز قبلاً ثبت شده است.");
+        if(r.PhysicianUserGuid.HasValue&&!await MasterDataAccess.Can(roles,scope,"post","/PhysicianLookup",ct))throw new ForbiddenAccessException();
         var physician = r.PhysicianUserGuid.HasValue
             ? await PhysicianDirectory.ResolveName(roles.db,scope.OrgLocationGUID,r.PhysicianUserGuid.Value,ct)
             : r.Physician.Trim();

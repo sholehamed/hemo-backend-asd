@@ -3077,6 +3077,38 @@ namespace Infrastructure.SQLServer
                 b.Navigation("BloodRequest");
             });
             modelBuilder.Entity("Domain.Entities.BloodRequest", b => { b.Navigation("Items"); b.Navigation("ClinicalData"); b.Navigation("Approvals"); });
+            modelBuilder.Entity("Domain.Entities.HemoEquipment", b =>
+            {
+                b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                b.Property<DateTime>("Created").HasColumnType("datetime2");
+                b.Property<string>("ConvertID").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<Guid>("CreatedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("CreatedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime>("LastModified").HasColumnType("datetime2");
+                b.Property<Guid>("LastModifiedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("LastModifiedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime?>("Deleted").HasColumnType("datetime2");
+                b.Property<Guid?>("DeletedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("DeletedByIP").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<bool>("IsDelete").HasColumnType("bit");
+                b.Property<Guid>("OrgLocationGUID").HasColumnType("uniqueidentifier");
+                b.Property<string>("Code").IsRequired().HasMaxLength(80).IsUnicode(true).HasColumnType("nvarchar(80)");
+                b.Property<string>("Name").IsRequired().HasMaxLength(200).IsUnicode(true).HasColumnType("nvarchar(200)");
+                b.Property<string>("Category").IsRequired().HasMaxLength(32).IsUnicode(true).HasColumnType("nvarchar(32)");
+                b.Property<string>("BrandModel").IsRequired().HasMaxLength(200).IsUnicode(true).HasColumnType("nvarchar(200)");
+                b.Property<string>("Ward").IsRequired().HasMaxLength(120).IsUnicode(true).HasColumnType("nvarchar(120)");
+                b.Property<string>("SerialNumber").HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
+                b.Property<string>("Status").IsRequired().HasMaxLength(32).IsUnicode(true).HasColumnType("nvarchar(32)");
+                b.Property<DateTime?>("CalibrationAt").HasColumnType("datetime2");
+                b.Property<DateTime?>("CalibrationDueAt").HasColumnType("datetime2");
+                b.Property<DateTime?>("MaintenanceDueAt").HasColumnType("datetime2");
+                b.Property<byte[]>("Version").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().IsRequired().HasColumnType("rowversion");
+                b.HasKey("GUID");
+                b.HasAlternateKey("OrgLocationGUID", "GUID");
+                b.HasIndex("OrgLocationGUID", "Code").IsUnique();
+                b.HasIndex("OrgLocationGUID", "Status");
+                b.ToTable("HemoEquipment");
+            });
             modelBuilder.Entity("Domain.Entities.BankBloodUnit", b =>
             {
                 b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
@@ -3581,38 +3613,6 @@ namespace Infrastructure.SQLServer
             {
                 b.HasOne("Domain.Entities.OrgLocation", "OrgLocation").WithMany().HasForeignKey("OrgLocationGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 b.Navigation("OrgLocation");
-            });
-            modelBuilder.Entity("Domain.Entities.HemoEquipment", b =>
-            {
-                b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
-                b.Property<DateTime>("Created").HasColumnType("datetime2");
-                b.Property<string>("ConvertID").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
-                b.Property<Guid>("CreatedBy").HasColumnType("uniqueidentifier");
-                b.Property<string>("CreatedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
-                b.Property<DateTime>("LastModified").HasColumnType("datetime2");
-                b.Property<Guid>("LastModifiedBy").HasColumnType("uniqueidentifier");
-                b.Property<string>("LastModifiedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
-                b.Property<DateTime?>("Deleted").HasColumnType("datetime2");
-                b.Property<Guid?>("DeletedBy").HasColumnType("uniqueidentifier");
-                b.Property<string>("DeletedByIP").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
-                b.Property<bool>("IsDelete").HasColumnType("bit");
-                b.Property<Guid>("OrgLocationGUID").HasColumnType("uniqueidentifier");
-                b.Property<string>("Code").IsRequired().HasMaxLength(80).IsUnicode(true).HasColumnType("nvarchar(80)");
-                b.Property<string>("Name").IsRequired().HasMaxLength(200).IsUnicode(true).HasColumnType("nvarchar(200)");
-                b.Property<string>("Category").IsRequired().HasMaxLength(32).IsUnicode(true).HasColumnType("nvarchar(32)");
-                b.Property<string>("BrandModel").IsRequired().HasMaxLength(200).IsUnicode(true).HasColumnType("nvarchar(200)");
-                b.Property<string>("Ward").IsRequired().HasMaxLength(120).IsUnicode(true).HasColumnType("nvarchar(120)");
-                b.Property<string>("SerialNumber").HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
-                b.Property<string>("Status").IsRequired().HasMaxLength(32).IsUnicode(true).HasColumnType("nvarchar(32)");
-                b.Property<DateTime?>("CalibrationAt").HasColumnType("datetime2");
-                b.Property<DateTime?>("CalibrationDueAt").HasColumnType("datetime2");
-                b.Property<DateTime?>("MaintenanceDueAt").HasColumnType("datetime2");
-                b.Property<byte[]>("Version").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().IsRequired().HasColumnType("rowversion");
-                b.HasKey("GUID");
-                b.HasAlternateKey("OrgLocationGUID", "GUID");
-                b.HasIndex("OrgLocationGUID", "Code").IsUnique();
-                b.HasIndex("OrgLocationGUID", "Status");
-                b.ToTable("HemoEquipment");
             });
             modelBuilder.Entity("Domain.Entities.HemoEquipmentEvent", b =>
             {

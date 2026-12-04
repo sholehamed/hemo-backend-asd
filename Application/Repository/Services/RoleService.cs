@@ -1,6 +1,7 @@
 using Application.Common.Exceptions;
 using Application.Common.Models;
 using System;
+using Application.Core.MasterData_core;
 
 namespace Application.Repository.Services;
 
@@ -19,6 +20,12 @@ public class RoleService : BaseRepository<Role>
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
         if (userRoleInfo.IsSuperAdmin)
         {
+            return true;
+        }
+        if(await HemoAdminPolicy.IsAdmin(db,userRoleInfo))
+        {
+            if(!await HemoAdminPolicy.ManagedRoles(db,userRoleInfo).AnyAsync(r=>r.GUID==RoleGuid))
+                throw new ServiceExeption("نقش خارج از محدوده مدیریت است.");
             return true;
         }
         bool Valid = Table.Any(a =>

@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Menu_core.Queries;
 
@@ -45,6 +46,11 @@ public class
                 b.Path.StartsWith(a.Path) && 
                 b.RoleAccess.Any(c => c.RoleGUID == userRoleInfo.RoleGuid))
         );
+        if(await HemoAdminPolicy.IsAdmin(MenuService.db,userRoleInfo,cancellationToken))
+        {
+            var allowed=HemoAdminPolicy.DelegableMenus(MenuService.db);
+            queryable=MenuService.Table.AsNoTracking().Where(m=>allowed.Any(a=>a.Path.StartsWith(m.Path)));
+        }
         List<MenuBindTreeMenuDTO> Data = await queryable.Where(a => a.PMenuGUID == null)
             .ProjectTo<MenuBindTreeMenuDTO>(MenuService.mapper.ConfigurationProvider).OrderBy(a=>a.Label).ToListAsync();
         foreach (var Item in Data)

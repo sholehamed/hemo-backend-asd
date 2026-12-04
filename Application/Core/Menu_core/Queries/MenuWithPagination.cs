@@ -68,6 +68,7 @@ public class
         if(await HemoAdminPolicy.IsAdmin(MenuService.db,actor,cancellationToken))
             queryable=HemoAdminPolicy.InspectableMenus(MenuService.db,actor);
 
+        var searchable=queryable;
         foreach (var Filter in request.Filters)
         {
             switch (Filter.FilterBy)
@@ -75,21 +76,21 @@ public class
                 case "label":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.label.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.label.Contains(Filter.Value)))
                     );
                     break;
                 }
                 case "icon":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.icon.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.icon.Contains(Filter.Value)))
                     );
                     break;
                 }
                 case "routerLink":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.routerLink.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.routerLink.Contains(Filter.Value)))
                     );
                     break;
                 }
@@ -97,7 +98,7 @@ public class
                 {
                     int gorder = int.Parse(Filter.Value);
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.Gorder==gorder))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.Gorder==gorder))
                     );
                     break;
                 }

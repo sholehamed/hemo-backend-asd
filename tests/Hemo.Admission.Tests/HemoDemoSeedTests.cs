@@ -156,6 +156,59 @@ public class HemoDemoSeedTests
     }
 
     [Fact]
+    [Trait("Category","SqlServer")]
+    public async Task AdminOptInTransfersOnlySeedManagementGrantsAndPreservesLegacyAccounts()
+    {
+        var connection=Environment.GetEnvironmentVariable("HEMO_TEST_SQL");Assert.False(string.IsNullOrWhiteSpace(connection));
+        var cs=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection){InitialCatalog="Hemo_R06_"+Guid.NewGuid().ToString("N")};
+        var auth=new AuthService(new HttpContextAccessor());
+        var options=new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlServer(cs.ConnectionString)
+            .AddInterceptors(new Audit(),new DispatchDomainEventsInterceptor(null!)).Options;
+        await using var db=new ApplicationDbContext(options,auth);var ct=CancellationToken.None;
+        try
+        {
+            await db.Database.MigrateAsync(ct);
+            var settings=HemoDemoSeed.DemoAccounts(true,true).Append(HemoMasterDataDemoSeed.Manager).Append(HemoMasterDataDemoSeed.Admin)
+                .ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
+            settings["HemoSeed:IncludeBloodBank"]="true";
+            settings["HemoSeed:IncludeCareLocations"]="true";
+            settings["HemoSeed:IncludeReferenceCatalogs"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);
+            db.ChangeTracker.Clear();
+            Assert.False(await db.User.AnyAsync(x=>x.Username=="hemo.admin",ct));
+            var legacy=await db.Role.SingleAsync(x=>x.ConvertID=="HEMO-DEMO-ST02:MasterDataManager",ct);
+            var legacyUser=await db.User.SingleAsync(x=>x.Username==HemoMasterDataDemoSeed.Manager.Username,ct);
+            var legacyPassword=legacyUser.Password;
+            var oldGrants=await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).Select(x=>x.GUID).ToListAsync(ct);
+            Assert.Equal(14,oldGrants.Count);
+            var others=(await db.RoleAccess.Where(x=>x.RoleGUID!=legacy.GUID).Select(x=>new{x.GUID,x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeAdmin"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);db.ChangeTracker.Clear();
+            var admin=await db.Role.SingleAsync(x=>x.ConvertID=="HEMO-DEMO-ST02:Admin",ct);
+            Assert.Equal("Admin",admin.Name);Assert.True(admin.Gkey>2);Assert.Equal(legacy.OrgLocationGUID,admin.OrgLocationGUID);
+            var user=await db.User.SingleAsync(x=>x.Username=="hemo.admin",ct);
+            Assert.Equal(UserService.HashPassword(user.GUID,settings["HemoSeed:Passwords:Admin"]!),user.Password);
+            var assignment=Assert.Single(await HemoLoginContext.EligibleRoles(db,user.GUID,DateTime.Now).ToListAsync(ct));
+            Assert.Equal(admin.GUID,assignment.RoleGUID);
+            Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
+            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(14,grants.Count);
+            Assert.True(oldGrants.ToHashSet().SetEquals(grants.Select(x=>x.GUID)));
+            Assert.All(grants,x=>{Assert.True(x.Menu.ShowInMenu);Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);Assert.StartsWith("/Identity/HemoMasterData/",x.Api!.DownstreamPathTemplate);});
+            Assert.True(others.SetEquals(await db.RoleAccess.Where(x=>x.RoleGUID!=admin.GUID).Select(x=>new{x.GUID,x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            Assert.Equal(legacyPassword,(await db.User.SingleAsync(x=>x.GUID==legacyUser.GUID,ct)).Password);
+            Assert.Empty(await HemoLoginContext.EligibleRoles(db,legacyUser.GUID,DateTime.Now).ToListAsync(ct));
+            var count=await db.RoleAccess.CountAsync(ct);var users=await db.User.CountAsync(ct);
+            settings.Remove("HemoSeed:IncludeAdmin");settings.Remove("HemoSeed:Passwords:Admin");
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
+            Assert.Equal(14,await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
+            Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
+        }
+        finally{await db.Database.EnsureDeletedAsync(ct);}
+    }
+
+    [Fact]
     public void AdmissionRoutePolicyRequiresExistingEndpointPermissions()
     {
         Assert.Equal(8,HemoAdmissionRouteSeed.Routes.Length);

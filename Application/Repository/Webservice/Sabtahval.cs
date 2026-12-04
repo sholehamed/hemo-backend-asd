@@ -1,6 +1,7 @@
 ﻿using System.Net.Http.Headers;
 using System.Text;
 using Application.Common.Exceptions;
+using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -9,9 +10,13 @@ namespace Application.Repository.Webservice;
 
 public class Sabtahval
 {
+    private readonly IConfiguration? configuration;
+    public Sabtahval(IConfiguration? configuration=null) => this.configuration=configuration;
+    public bool Enabled => configuration?.GetValue<bool>("ExternalServices:Sabtahval:Enabled",true) ?? true;
     public async Task<PersonInfo> GetUserInfo(string Username,DateTime Bdate)
     {
-        using (var client = new HttpClient())
+        if(!Enabled)throw new ServiceExeption("ثبت‌نام خودکار هنگام غیرفعال بودن استعلام ثبت احوال در دسترس نیست.");
+        using (var client = new HttpClient { Timeout=TimeSpan.FromSeconds(15) })
         {
             var request = new HttpRequestMessage(HttpMethod.Post, "https://gateway.ivo.ir/Get2");
             

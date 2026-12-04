@@ -11,6 +11,9 @@ public class Shahkar
     private readonly IConfiguration? configuration;
     public Shahkar(IConfiguration? configuration=null) => this.configuration=configuration;
     public bool Enabled => configuration?.GetValue<bool>("ExternalServices:Shahkar:Enabled",true) ?? true;
+    // Only the authenticated administrative creation path may opt out.
+    public Task<bool> CheckForProvisioning(string nationalCode,string mobile,bool allowDisabled)
+        => !Enabled&&allowDisabled ? Task.FromResult(true) : CheckMobile(nationalCode,mobile);
     public async Task<bool> CheckMobile(string MelliCode, string Mobile)
     {
         if(!Enabled)throw new ServiceExeption("استعلام شاهکار غیرفعال است.");

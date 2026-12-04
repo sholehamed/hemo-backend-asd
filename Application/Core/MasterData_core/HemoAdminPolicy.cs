@@ -12,6 +12,9 @@ public static class HemoAdminPolicy
         =>db.Role.Where(r=>r.OrgLocationGUID==actor.OrgLocationGUID&&r.Gkey>2&&r.GUID!=actor.RoleGuid&&r.ConvertID!=Marker);
     // Pending accounts use the existing conversion marker, not a second Identity store.
     public static string UserMarker(Guid org)=>"HEMO-R06-USER:"+org.ToString("N");
+    // One-way transition: revocation of the last assignment must never restore deletability.
+    public static string AssignedUserMarker(Guid org)=>UserMarker(org)+":ASSIGNED";
+    public static bool IsProvisionedUser(User user,Guid org)=>user.ConvertID==UserMarker(org)||user.ConvertID==AssignedUserMarker(org);
     public static IQueryable<Role> AssignableRoles(IApplicationDbContext db,UserRoleInfo actor)
     {
         var allowed=DelegableApis(db);
@@ -21,9 +24,10 @@ public static class HemoAdminPolicy
     public static IQueryable<User> ManagedUsers(IApplicationDbContext db,UserRoleInfo actor)
     {
         var marker=UserMarker(actor.OrgLocationGUID);
+        var assignedMarker=AssignedUserMarker(actor.OrgLocationGUID);
         var roles=AssignableRoles(db,actor);
         return db.User.Where(u=>u.GUID!=actor.UserGuid&&
-            (u.ConvertID==marker||u.UserRoles.Any(r=>r.OrgLocationGUID==actor.OrgLocationGUID))&&
+            (u.ConvertID==marker||u.ConvertID==assignedMarker||u.UserRoles.Any(r=>r.OrgLocationGUID==actor.OrgLocationGUID))&&
             !u.UserRoles.Any(r=>r.OrgLocationGUID!=actor.OrgLocationGUID||!roles.Any(a=>a.GUID==r.RoleGUID))&&
             !u.UserInvites.Any(i=>i.OrgLocationGUID!=actor.OrgLocationGUID&&i.UserAccepted==true&&i.OrgLocationAccepted==true)&&
             !u.OrgLocations.Any(o=>o.GUID!=actor.OrgLocationGUID));

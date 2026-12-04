@@ -18,6 +18,10 @@ public class BankBloodUnit : AuditedEntity
     public DateTime? ThawStartedAt { get; set; }
     public DateTime? ThawCompletedAt { get; set; }
     public byte[] Version { get; set; } = Array.Empty<byte>();
+    public Guid? SupplySourceGUID { get; set; }
+    public virtual HemoSupplySource? SupplySourceReference { get; set; }
+    public Guid? EquipmentGUID { get; set; }
+    public virtual HemoEquipment? EquipmentReference { get; set; }
     public virtual OrgLocation OrgLocation { get; set; } = null!;
     public virtual BloodRequest? BloodRequest { get; set; }
 }

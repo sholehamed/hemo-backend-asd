@@ -38,6 +38,8 @@ public class PatientAdmissionConfiguration : IEntityTypeConfiguration<PatientAdm
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.AdmittedAt });
         builder.HasIndex(x=>x.WristbandCode).IsUnique();
         builder.HasOne(x=>x.Patient).WithMany(x=>x.Admissions).HasForeignKey(x=>x.PatientGUID).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.InsuranceGUID});
+        builder.HasOne(x=>x.InsuranceReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.InsuranceGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x=>x.OrgLocation).WithMany().HasForeignKey(x=>x.OrgLocationGUID).OnDelete(DeleteBehavior.Restrict);
     }
 }

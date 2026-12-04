@@ -19,6 +19,7 @@ public class HemoEquipmentConfiguration : IEntityTypeConfiguration<HemoEquipment
         builder.Property(x=>x.SerialNumber).IsUnicode().HasMaxLength(100);
         builder.Property(x=>x.Status).IsUnicode().HasMaxLength(32).IsRequired();
         builder.Property(x=>x.Version).IsRowVersion();
+        builder.HasAlternateKey(x=>new {x.OrgLocationGUID,x.GUID});
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.Code }).IsUnique();
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.Status });
         builder.HasOne(x=>x.OrgLocation).WithMany().HasForeignKey(x=>x.OrgLocationGUID).OnDelete(DeleteBehavior.Restrict);

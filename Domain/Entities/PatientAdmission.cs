@@ -35,6 +35,8 @@ public class PatientAdmission : AuditedEntity
     public virtual HemoBed? Bed { get; set; }
     public virtual HemoPhysicianProfile? PhysicianProfile { get; set; }
     public virtual Patient Patient { get; set; } = null!;
+    public Guid? InsuranceGUID { get; set; }
+    public virtual HemoInsurance? InsuranceReference { get; set; }
     public virtual OrgLocation OrgLocation { get; set; } = null!;
     public virtual ICollection<PatientAdmissionReview> Reviews { get; set; } = new List<PatientAdmissionReview>();
 }

@@ -93,6 +93,38 @@ public class AdmissionModelTests
         Assert.DoesNotContain("DROP TABLE",sql);
     }
     [Fact]
+    public void InsuranceSupplyAndEquipmentReferencesAreOptionalAndFacilityScoped()
+    {
+        using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
+        var refs=new[]{(typeof(PatientAdmission),typeof(HemoInsurance),"InsuranceGUID","Insurance"),(typeof(BankBloodUnit),typeof(HemoSupplySource),"SupplySourceGUID","SupplySource"),(typeof(BankBloodUnit),typeof(HemoEquipment),"EquipmentGUID","EquipmentCode"),(typeof(BankTemperatureLog),typeof(HemoEquipment),"EquipmentGUID","EquipmentCode")};
+        foreach(var (owner,target,key,field) in refs)
+        {
+            var entity=db.Model.FindEntityType(owner)!;
+            var fk=Assert.Single(entity.GetForeignKeys(),x=>x.PrincipalEntityType.ClrType==target);
+            Assert.False(fk.IsRequired);
+            Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
+            Assert.Equal(new[]{"OrgLocationGUID",key},fk.Properties.Select(x=>x.Name));
+            Assert.Equal(new[]{"OrgLocationGUID","GUID"},fk.PrincipalKey.Properties.Select(x=>x.Name));
+            Assert.True(entity.FindProperty(key)!.IsNullable);
+            Assert.NotNull(entity.FindProperty(field));
+        }
+        foreach(var type in new[]{typeof(HemoInsurance),typeof(HemoSupplySource)})
+        {
+            var entity=db.Model.FindEntityType(type)!;
+            Assert.True(entity.FindProperty("Version")!.IsConcurrencyToken);
+            Assert.Contains(entity.GetIndexes(),x=>x.IsUnique&&x.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","Name"}));
+        }
+        var sql=db.GetService<IMigrator>().GenerateScript("20261130220000_AddHemoAdmissionLocationHistory","20261204190000_AddHemoSupplyAndInsuranceReferences");
+        Assert.Contains("CREATE TABLE [HemoInsurance]",sql);
+        Assert.Contains("CREATE TABLE [HemoSupplySource]",sql);
+        foreach(var key in new[]{"InsuranceGUID","SupplySourceGUID","EquipmentGUID"})Assert.Contains("ADD ["+key+"] uniqueidentifier NULL",sql);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
+        Assert.DoesNotContain("UPDATE [BankBloodUnit]",sql);
+        Assert.DoesNotContain("UPDATE [BankTemperatureLog]",sql);
+        Assert.DoesNotContain("DROP TABLE",sql);
+        Assert.DoesNotContain("DROP COLUMN",sql);
+    }
+    [Fact]
     public void NewMigrationCanGenerateSql()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
@@ -128,6 +160,9 @@ public class AdmissionModelTests
             Assert.Empty(await db.HemoBed.AsNoTracking().ToListAsync());
             Assert.Contains("20261130220000_AddHemoAdmissionLocationHistory",await db.Database.GetAppliedMigrationsAsync());
             Assert.Empty(await db.PatientAdmissionLocationEvent.AsNoTracking().ToListAsync());
+            Assert.Contains("20261204190000_AddHemoSupplyAndInsuranceReferences",await db.Database.GetAppliedMigrationsAsync());
+            Assert.Empty(await db.HemoInsurance.AsNoTracking().ToListAsync());
+            Assert.Empty(await db.HemoSupplySource.AsNoTracking().ToListAsync());
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

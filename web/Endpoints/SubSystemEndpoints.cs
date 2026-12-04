@@ -14,6 +14,7 @@ public class SubSystem : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             //.RequireAuthorization()
             .MapGet(SubSystemFindAll, "FindAll")
             .MapPost(GetSubSystemWithPagination, "BindPaging")

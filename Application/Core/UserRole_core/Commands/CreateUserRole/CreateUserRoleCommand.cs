@@ -34,7 +34,7 @@ public class CreateUserRoleCommandHandler : IRequestHandler<CreateUserRoleComman
 
     public async Task<Guid> Handle(CreateUserRoleCommand request, CancellationToken cancellationToken)
     {
-        //await RoleService.RoleIsValid(request.RoleGUID);
+        await RoleService.RoleIsValid(request.RoleGUID);
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
         UserRole entity = UserRoleService.mapper.Map<UserRole>(request);
         if(request.OrgLocationGUID is null)

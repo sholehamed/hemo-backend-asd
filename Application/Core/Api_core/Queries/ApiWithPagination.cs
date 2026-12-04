@@ -48,7 +48,10 @@ public class
         IQueryable<Api> queryable = ApiService.Table;
         var actor=await roles.GetUserRoleInfo();
         if(await HemoAdminPolicy.IsAdmin(ApiService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"SubSystem.Name","title","upstreamPathTemplate","apiTypeName","isPublic");
             queryable=HemoAdminPolicy.InspectableApis(ApiService.db,actor);
+        }
         return await request.ToPaging(queryable, ApiService.mapper);
     }
 }

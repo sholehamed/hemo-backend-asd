@@ -587,7 +587,10 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                 Assert.False(await db.OrgLocation.AnyAsync(o=>o.UserGUID==staff));
                 var current=await db.UserRole.SingleAsync(r=>r.UserGUID==actors[masterManager].User);
                 facility=current.OrgLocationGUID;adminRole=current.RoleGUID;
-                rootOrg=await db.OrgLocation.Where(o=>o.Gkey==1).Select(o=>o.GUID).SingleAsync();
+                // The demo facility can itself be Gkey=1. Use a distinct synthetic organization.
+                var foreignOrg=new OrgLocation{Name="Synthetic external facility R06"};
+                db.OrgLocation.Add(foreignOrg);await db.SaveChangesAsync();
+                rootOrg=foreignOrg.GUID;
                 Assert.Empty(await Application.Core.User_core.Commands.UserLogin.HemoLoginContext.EligibleRoles(db,staff,DateTime.Now).ToListAsync());
             }
             var userList=await Json(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));

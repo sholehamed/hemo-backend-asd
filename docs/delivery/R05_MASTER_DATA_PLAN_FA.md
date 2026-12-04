@@ -69,3 +69,6 @@
 
 ## R05-02B تکمیلی — تاریخچه محل بستری
 - CI 3e7ae288 (46506465513،46506465787) هر دو سبز. جدول مستقل PatientAdmissionLocationEvent، migration افزایشی و query صفحه‌بندی شده اضافه شدند. initial فقط پذیرش‌های جدید، changed فقط تغییر واقعی BedGUID/Ward/RoomName/BedNumber؛ snapshot قبل و بعد، actor user/role و UTC. ثبت در همان SaveChanges و تراکنش پذیرش؛ در تعارض نسخه یا عدم موفقیت ذخیره رویداد جدید ثبت نمی‌شود. اطلاعات تاریخی بدون FK به تخت (snapshot) باقی می‌ماند؛ FK Restrict فقط پرونده. هیچ داده فرضی برای پذیرش‌های قبلی، هیچ تغییر به Reviews یا clearance. نمایش history نیازمند مجوز detail و endpoint تاریخچه و محدوده مرکز است. این رویداد ثبت تغییر محل است، نه تأیید جابه‌جایی فیزیکی یا اشغال تخت. UI/seed و تست HTTP مربوطه بعد از CI. تست مستقیم SQL و schema افزوده شد؛ CI جدید هنوز NOT_RUN.
+
+### اصلاح CI تاریخچه محل بستری
+- 070689c3: هر دو Workflow در کامپایل پروژه تست با CS0246 شکست خوردند؛ namespace Application.Core.PatientAdmission_core در AdmissionWorkflowTests.cs وارد نشده بود. using لازم افزوده شد؛ منطق عملیاتی، migration، assertionها و کنترل دسترسی تغییر نکردند. تست‌های نسخه اصلاحی هنوز تأیید نشده‌اند.

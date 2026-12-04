@@ -43,7 +43,10 @@ public class
         IQueryable<OrgLocationType> queryable = OrgLocationTypeService.Table;
         var actor=await roles.GetUserRoleInfo();
         if(await HemoAdminPolicy.IsAdmin(OrgLocationTypeService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"name");
             queryable=queryable.Where(t=>OrgLocationTypeService.db.OrgLocation.Any(o=>o.GUID==actor.OrgLocationGUID&&o.OrgLocationTypeGUIO==t.GUID));
+        }
         return await request.ToPaging( queryable,OrgLocationTypeService.mapper);
     }
 }

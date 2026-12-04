@@ -372,6 +372,11 @@ public static class HemoDemoSeed
         if(includeDashboardPages)await HemoDashboardRouteSeed.ApplyAsync(db,apis,endpointMenus,accounts,ct);
         if(includeDashboardSamples)await HemoDashboardSampleSeed.ApplyAsync(db,org.GUID,ct);
         if(includeMasterData)await HemoMasterDataDemoSeed.ApplyAsync(db,org.GUID,subsystem.GUID,ct,includeCareLocations,includeReferences,includeBank,includeAdmin);
+        if(includeAdmin)
+        {
+            var admin=await db.Role.SingleAsync(r=>r.ConvertID==Prefix+HemoMasterDataDemoSeed.Admin.Key&&r.OrgLocationGUID==org.GUID,ct);
+            await HemoAdminIamSeed.ApplyAsync(db,admin.GUID,subsystem.GUID,ct);
+        }
         await tx.CommitAsync(ct);
     }
 }

@@ -76,6 +76,7 @@ public class
 
         if(await HemoAdminPolicy.IsAdmin(OrgLocationService.db,userRoleInfo,cancellationToken))
         {
+            HemoAdminPolicy.RequireInspectionFields(request,"name","address","tell","fax","email","url");
             // The current center is the root of this view, never other organizations or descendants.
             var scoped=OrgLocationService.Table.Where(o=>o.GUID==userRoleInfo.OrgLocationGUID&&!request.PGUID.HasValue);
             var result=await request.ToPaging(scoped,OrgLocationService.mapper);

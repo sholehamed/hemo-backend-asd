@@ -123,6 +123,9 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         new Web.Endpoints.HemoMasterData().Map(app);
         new Web.Endpoints.HemoSession().Map(app);
         new Web.Endpoints.RoleAccess().Map(app);
+        new Web.Endpoints.Role().Map(app);
+        new Web.Endpoints.Menu().Map(app);
+        new Web.Endpoints.MenuApi().Map(app);
         // Materialize real route metadata before any network request. The framework requires globally unique names.
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
@@ -131,8 +134,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         Assert.Equal(endpoints.Length,endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         if(browserEnabled)
         {
-            // Only two read endpoints needed by the existing company layout, not the whole admin API.
-            app.MapGet("/Identity/Menu/MenuBindUserMenu",new Web.Endpoints.Menu().MenuBindUserMenu).RequireAuthorization();
+            // The original Menu endpoint is mapped above; role selection remains the shared read endpoint.
             app.MapGet("/Identity/UserRole/GetCurrentUserRoles",new Web.Endpoints.UserRole().GetCurrentUserRoles).RequireAuthorization();
             app.MapFallback(async context=>
             {
@@ -512,6 +514,46 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor(masterManager,unknownKey:true);
             await Expect(await client.GetAsync(masterApi+"/Capabilities"),HttpStatusCode.Unauthorized);
             Actor(masterManager);
+            const string rolesApi="/Identity/Role",accessApi="/Identity/RoleAccess";
+            Actor("hemo.admission");
+            Assert.False((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Roles}))).GetBoolean());
+            await Expect(await client.GetAsync(rolesApi+"/RoleFindAllTree"),HttpStatusCode.Forbidden);
+            Actor(masterManager,unknownKey:true);
+            await Expect(await client.GetAsync(rolesApi+"/RoleFindAllTree"),HttpStatusCode.Unauthorized);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Roles}))).GetBoolean());
+            var tree=await Json(await client.GetAsync(rolesApi+"/RoleFindAllTree"));
+            Assert.Contains(tree.EnumerateArray(),x=>x.GetProperty("label").GetString()!.Contains("پذیرش"));
+            Assert.DoesNotContain(tree.EnumerateArray(),x=>x.GetProperty("label").GetString()=="Admin");
+            Guid clinicalMenu,clinicalApi,iamMenu,iamApi,rootRole;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var entry=await db.MenuApi.Include(x=>x.Menu).Include(x=>x.Api).FirstAsync(x=>x.Menu.routerLink=="/admission"&&x.Api.DownstreamPathTemplate=="/Identity/PatientAdmission/Stats");
+                clinicalMenu=entry.MenuGUID;clinicalApi=entry.ApiGUID;
+                var iam=await db.MenuApi.Include(x=>x.Menu).FirstAsync(x=>x.Menu.routerLink==HemoAdminIamSeed.Roles);
+                iamMenu=iam.MenuGUID;iamApi=iam.ApiGUID;
+                rootRole=await db.Role.Where(x=>x.Gkey==1).Select(x=>x.GUID).SingleAsync();
+            }
+            await Expect(await client.GetAsync(rolesApi+"/"+rootRole),HttpStatusCode.Forbidden);
+            var newRole=(await Json(await client.PostAsJsonAsync(rolesApi,new{name="Synthetic IAM role"}),HttpStatusCode.Created)).GetGuid();
+            Assert.Equal("Synthetic IAM role",(await Json(await client.GetAsync(rolesApi+"/"+newRole))).GetProperty("name").GetString());
+            await Expect(await client.PutAsJsonAsync(rolesApi,new{guid=newRole,name="Synthetic IAM renamed"}),HttpStatusCode.NoContent);
+            var choices=await Json(await client.GetAsync("/Identity/MenuApi/BindByMenu/"+clinicalMenu));
+            Assert.Contains(choices.EnumerateArray(),x=>x.GetProperty("apiGUID").GetGuid()==clinicalApi);
+            Assert.Empty((await Json(await client.GetAsync("/Identity/MenuApi/BindByMenu/"+iamMenu))).EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=iamMenu,apiGUID=new[]{iamApi}}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=clinicalMenu,apiGUID=new Guid?[]{null}}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=clinicalMenu,apiGUID=new[]{clinicalApi}}),HttpStatusCode.Created);
+            Guid newGrant;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                newGrant=await db.RoleAccess.Where(x=>x.RoleGUID==newRole&&x.MenuGUID==clinicalMenu&&x.ApiGUID==clinicalApi).Select(x=>x.GUID).SingleAsync();
+            }
+            await Expect(await client.PostAsJsonAsync(admission+"/Stats",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(rolesApi+"/"+newRole),HttpStatusCode.NoContent);
             var masterCaps=await Json(await client.GetAsync(masterApi+"/Capabilities"));
             Assert.True(masterCaps.GetProperty("physicianList").GetBoolean());
             Assert.True(masterCaps.GetProperty("physicianEdit").GetBoolean());

@@ -84,6 +84,9 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         }
         // CI builds Angular with this loopback-only, non-privileged port. Normal HTTP tests keep a dynamic port.
         builder.WebHost.ConfigureKestrel(o=>o.Listen(IPAddress.Loopback,browserEnabled?18002:0));
+        builder.Configuration["ExternalServices:Shahkar:Enabled"]="false";
+        builder.Configuration["ExternalServices:Sabtahval:Enabled"]="false";
+        builder.Configuration["ExternalServices:Sms:Enabled"]="false";
         builder.AddApplicationServices();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<Audit>();
@@ -126,6 +129,9 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         new Web.Endpoints.Role().Map(app);
         new Web.Endpoints.Menu().Map(app);
         new Web.Endpoints.MenuApi().Map(app);
+        new Web.Endpoints.User().Map(app);
+        new Web.Endpoints.UserRole().Map(app);
+        new Web.Endpoints.OrgLocation().Map(app);
         // Materialize real route metadata before any network request. The framework requires globally unique names.
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
@@ -134,14 +140,15 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         Assert.Equal(endpoints.Length,endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         if(browserEnabled)
         {
-            // The original Menu endpoint is mapped above; role selection remains the shared read endpoint.
-            app.MapGet("/Identity/UserRole/GetCurrentUserRoles",new Web.Endpoints.UserRole().GetCurrentUserRoles).RequireAuthorization();
+            // Original template endpoint groups are mapped above.
             app.MapFallback(async context=>
             {
                 // The original Angular template uses /Identity/UserManagement/... as UI routes.
                 // Permit HTML navigation only to this explicitly tested page, never unknown API calls.
                 var uiNavigation=HttpMethods.IsGet(context.Request.Method)&&
-                    string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Roles,StringComparison.OrdinalIgnoreCase)&&
+                    (string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Roles,StringComparison.OrdinalIgnoreCase)||
+                     string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Users,StringComparison.OrdinalIgnoreCase)||
+                     string.Equals(context.Request.Path.Value,HemoAdminIamSeed.CreateUser,StringComparison.OrdinalIgnoreCase))&&
                     context.Request.Headers.Accept.ToString().Contains("text/html",StringComparison.OrdinalIgnoreCase);
                 if(!uiNavigation&&(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint")))
                 {context.Response.StatusCode=404;return;}
@@ -557,6 +564,61 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                 newGrant=await db.RoleAccess.Where(x=>x.RoleGUID==newRole&&x.MenuGUID==clinicalMenu&&x.ApiGUID==clinicalApi).Select(x=>x.GUID).SingleAsync();
             }
             await Expect(await client.PostAsJsonAsync(admission+"/Stats",new{}),HttpStatusCode.Forbidden);
+
+            // Real template staff provisioning, with all external services disabled.
+            const string usersApi="/Identity/User",assignApi="/Identity/UserRole";
+            var staffPassword="T!"+Guid.NewGuid().ToString("N");
+            var staffInput=new{username="r06.synthetic.staff",password=staffPassword,firstName="Synthetic",lastName="Staff",mobile="09120000000",nationalcode="0000000000"};
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Users}))).GetBoolean());
+            var staff=(await Json(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.BadRequest);
+            Guid facility,adminRole,rootOrg;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);
+                Assert.Equal(UserService.HashPassword(staff,staffPassword),u.Password);
+                Assert.True(u.ForceChangePassword);Assert.False(u.MobileIsConfirm);
+                Assert.False(await db.UserRole.AnyAsync(r=>r.UserGUID==staff));
+                Assert.False(await db.OrgLocation.AnyAsync(o=>o.UserGUID==staff));
+                var current=await db.UserRole.SingleAsync(r=>r.UserGUID==actors[masterManager].User);
+                facility=current.OrgLocationGUID;adminRole=current.RoleGUID;
+                rootOrg=await db.OrgLocation.Where(o=>o.Gkey==1).Select(o=>o.GUID).SingleAsync();
+                Assert.Empty(await Application.Core.User_core.Commands.UserLogin.HemoLoginContext.EligibleRoles(db,staff,DateTime.Now).ToListAsync());
+            }
+            var userList=await Json(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(userList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==staff);
+            Assert.DoesNotContain(userList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==actors[masterManager].User);
+            Assert.Equal("r06.synthetic.staff",(await Json(await client.GetAsync(usersApi+"/"+staff))).GetProperty("username").GetString());
+            await Expect(await client.GetAsync(usersApi+"/"+actors[masterManager].User),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(usersApi,new{guid=staff,username=staffInput.username,firstName="Synthetic",lastName="Edited staff",password2="*********",mobile=staffInput.mobile,nationalcode=staffInput.nationalcode}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserBlockUser",new{guid=staff,blocked=true}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserBlockUser",new{guid=staff,blocked=false}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserLockUser",new{guid=staff,locked=true}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserLockUser",new{guid=staff,locked=false}),HttpStatusCode.NoContent);
+            var orgChoices=await Json(await client.PostAsJsonAsync("/Identity/OrgLocation/SimpleBindPaging",new{pageNumber=1,pageSize=20,filters=Array.Empty<object>()}));
+            Assert.Equal(facility,Assert.Single(orgChoices.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            var expiration=DateTime.Now.AddYears(1);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=rootRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=adminRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=rootOrg,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=actors[masterManager].User,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            var assignmentId=(await Json(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.BadRequest);
+            var assignmentPage=await Json(await client.PostAsJsonAsync(assignApi+"/BindPaging",new{userID=staff,pageNumber=1,pageSize=20,filters=Array.Empty<object>()}));
+            Assert.Equal(assignmentId,Assert.Single(assignmentPage.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            Assert.Equal(newRole,(await Json(await client.GetAsync(assignApi+"/"+assignmentId))).GetProperty("roleGUID").GetGuid());
+            await Expect(await client.PutAsJsonAsync(assignApi,new{guid=assignmentId,userGUID=staff,roleGUID=adminRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(assignApi,new{guid=assignmentId,userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration.AddDays(1)}),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync(assignApi+"/"+assignmentId),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            var pending=(await Json(await client.PostAsJsonAsync(usersApi,new{username="r06.synthetic.pending",password=staffPassword,firstName="Synthetic",lastName="Pending"}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.DeleteAsync(usersApi+"/"+pending),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(rolesApi+"/"+newRole),HttpStatusCode.NoContent);
             var masterCaps=await Json(await client.GetAsync(masterApi+"/Capabilities"));

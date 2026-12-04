@@ -2769,6 +2769,37 @@ namespace Infrastructure.SQLServer
                 b.HasIndex("WristbandCode").IsUnique();
                 b.ToTable("PatientAdmission");
             });
+            modelBuilder.Entity("Domain.Entities.PatientAdmissionLocationEvent", b =>
+            {
+                b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                b.Property<DateTime>("Created").HasColumnType("datetime2");
+                b.Property<string>("ConvertID").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<Guid>("CreatedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("CreatedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime>("LastModified").HasColumnType("datetime2");
+                b.Property<Guid>("LastModifiedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("LastModifiedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime?>("Deleted").HasColumnType("datetime2");
+                b.Property<Guid?>("DeletedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("DeletedByIP").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<bool>("IsDelete").HasColumnType("bit");
+                b.Property<Guid>("PatientAdmissionGUID").HasColumnType("uniqueidentifier");
+                b.Property<Guid?>("PreviousBedGUID").HasColumnType("uniqueidentifier");
+                b.Property<string>("PreviousWard").HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
+                b.Property<string>("PreviousRoomName").HasMaxLength(64).IsUnicode(true).HasColumnType("nvarchar(64)");
+                b.Property<string>("PreviousBedNumber").HasMaxLength(64).IsUnicode(true).HasColumnType("nvarchar(64)");
+                b.Property<Guid?>("BedGUID").HasColumnType("uniqueidentifier");
+                b.Property<string>("Ward").IsRequired().HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
+                b.Property<string>("RoomName").HasMaxLength(64).IsUnicode(true).HasColumnType("nvarchar(64)");
+                b.Property<string>("BedNumber").IsRequired().HasMaxLength(64).IsUnicode(true).HasColumnType("nvarchar(64)");
+                b.Property<string>("Action").IsRequired().HasMaxLength(24).IsUnicode(true).HasColumnType("nvarchar(24)");
+                b.Property<Guid>("ActorUserGUID").HasColumnType("uniqueidentifier");
+                b.Property<Guid>("ActorRoleGUID").HasColumnType("uniqueidentifier");
+                b.Property<DateTime>("OccurredAt").HasColumnType("datetime2");
+                b.HasKey("GUID");
+                b.HasIndex("PatientAdmissionGUID", "OccurredAt");
+                b.ToTable("PatientAdmissionLocationEvent");
+            });
             modelBuilder.Entity("Domain.Entities.PatientAdmissionReview", b =>
             {
                 b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
@@ -2834,6 +2865,11 @@ namespace Infrastructure.SQLServer
                 b.Navigation("Patient");
                 b.HasOne("Domain.Entities.OrgLocation", "OrgLocation").WithMany().HasForeignKey("OrgLocationGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 b.Navigation("OrgLocation");
+            });
+            modelBuilder.Entity("Domain.Entities.PatientAdmissionLocationEvent", b =>
+            {
+                b.HasOne("Domain.Entities.PatientAdmission", "PatientAdmission").WithMany().HasForeignKey("PatientAdmissionGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                b.Navigation("PatientAdmission");
             });
             modelBuilder.Entity("Domain.Entities.PatientAdmissionReview", b =>
             {

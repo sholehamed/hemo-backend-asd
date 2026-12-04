@@ -54,6 +54,7 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
     public DbSet<HemoPhysicianProfile> HemoPhysicianProfile { get; set; }
     public DbSet<Patient> Patient { get; set; }
     public DbSet<PatientAdmission> PatientAdmission { get; set; }
+    public DbSet<PatientAdmissionLocationEvent> PatientAdmissionLocationEvent { get; set; }
     public DbSet<PatientAdmissionReview> PatientAdmissionReview { get; set; }
 
     public DbSet<BloodRequest> BloodRequest { get; set; }

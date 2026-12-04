@@ -62,6 +62,7 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
             throw new ServiceExeption("مشخصات با پرونده موجود یکسان نیست؛ ابتدا پرونده را بررسی کنید.");
         var a = new PatientAdmission { PatientGUID=patient.GUID, OrgLocationGUID=scope.OrgLocationGUID, HISNumber=number, Ward=bed?.Ward??r.Ward.Trim(), BedNumber=bed?.BedNumber??r.BedNumber.Trim(), BedGUID=bed?.BedGuid, RoomName=bed?.RoomName, Physician=physician, PhysicianUserGUID=r.PhysicianUserGuid, AdmissionType=r.AdmissionType, Diagnosis=r.Diagnosis, Insurance=r.Insurance, BloodGroup=string.IsNullOrWhiteSpace(r.BloodGroup)?null:r.BloodGroup, TransfusionHistory=r.TransfusionHistory, Allergy=r.Allergy, Leukoreduced=r.Leukoreduced, Irradiated=r.Irradiated, Alloantibody=r.Alloantibody, Notes=r.Notes, AdmittedAt=DateTime.UtcNow, WristbandCode="HEMO-"+Guid.NewGuid().ToString("N").ToUpperInvariant() };
         admissions.Table.Add(a);
+        AdmissionLocationSnapshot.Record(admissions.db,a,scope,null);
         try { await admissions.SaveChangesAsync(ct); }
         catch (DbUpdateException) { throw new ServiceExeption("ثبت پرونده انجام نشد؛ احتمال ثبت همزمان یا تکراری وجود دارد. دوباره بررسی کنید."); }
         return a.GUID;

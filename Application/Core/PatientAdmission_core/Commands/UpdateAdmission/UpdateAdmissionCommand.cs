@@ -19,6 +19,7 @@ public class UpdateAdmissionCommandHandler(PatientAdmissionService admissions,Us
         var scope=await AdmissionScope.GetAsync(roles,auth,"put","/Identity/PatientAdmission",ct);
         var a=await admissions.Table.SingleOrDefaultAsync(x=>x.GUID==r.Guid&&x.OrgLocationGUID==scope.OrgLocationGUID,ct)??throw new ServiceExeption("پرونده یافت نشد.");
         if(!a.Version.SequenceEqual(r.Version))throw new ServiceExeption("پرونده تغییر کرده است؛ دوباره بارگذاری کنید.");
+        var previousLocation=AdmissionLocationSnapshot.Capture(a);
         CareBedChoice? bed=null;
         if(r.BedGuid.HasValue&&r.BedGuid!=a.BedGUID)
         {
@@ -49,6 +50,7 @@ public class UpdateAdmissionCommandHandler(PatientAdmissionService admissions,Us
         // An unchanged reference (or identical old-client labels) preserves the saved snapshot.
         a.Diagnosis=r.Diagnosis;a.Insurance=r.Insurance;a.Notes=r.Notes;
         a.Status="Active";a.ClearanceChecklist=0;a.ClearanceReviewedAt=null;a.ClearanceNotes=null;
+        AdmissionLocationSnapshot.Record(admissions.db,a,scope,previousLocation);
         try{await admissions.SaveChangesAsync(ct);}catch(DbUpdateConcurrencyException){throw new ServiceExeption("پرونده همزمان تغییر کرده است.");}
     }
 }

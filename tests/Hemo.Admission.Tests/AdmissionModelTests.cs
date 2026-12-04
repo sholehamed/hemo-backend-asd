@@ -78,6 +78,21 @@ public class AdmissionModelTests
         Assert.DoesNotContain("DROP TABLE",sql);
     }
     [Fact]
+    public void LocationHistoryIsSeparateFromReviewsAndMigrationIsAdditive()
+    {
+        using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
+        var entity=db.Model.FindEntityType(typeof(PatientAdmissionLocationEvent))!;
+        var fk=Assert.Single(entity.GetForeignKeys());
+        Assert.Equal(typeof(PatientAdmission),fk.PrincipalEntityType.ClrType);
+        Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
+        Assert.Contains(entity.GetIndexes(),x=>x.Properties.Select(p=>p.Name).SequenceEqual(new[]{"PatientAdmissionGUID","OccurredAt"}));
+        var sql=db.GetService<IMigrator>().GenerateScript("20261130210000_AddHemoCareLocations","20261130220000_AddHemoAdmissionLocationHistory");
+        Assert.Contains("CREATE TABLE [PatientAdmissionLocationEvent]",sql);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
+        Assert.DoesNotContain("INSERT INTO [PatientAdmissionLocationEvent]",sql);
+        Assert.DoesNotContain("DROP TABLE",sql);
+    }
+    [Fact]
     public void NewMigrationCanGenerateSql()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
@@ -111,6 +126,8 @@ public class AdmissionModelTests
             Assert.Empty(await db.HemoWard.AsNoTracking().ToListAsync());
             Assert.Empty(await db.HemoRoom.AsNoTracking().ToListAsync());
             Assert.Empty(await db.HemoBed.AsNoTracking().ToListAsync());
+            Assert.Contains("20261130220000_AddHemoAdmissionLocationHistory",await db.Database.GetAppliedMigrationsAsync());
+            Assert.Empty(await db.PatientAdmissionLocationEvent.AsNoTracking().ToListAsync());
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

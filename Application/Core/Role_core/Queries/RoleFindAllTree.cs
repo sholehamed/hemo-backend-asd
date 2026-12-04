@@ -46,7 +46,7 @@ public class
         IQueryable<Role> queryable = RoleService.Table.Where(a => a.Path.StartsWith(userRoleInfo.RolePath) || userRoleInfo.OrgLocationGkey == 1).AsNoTracking();
 
         var hemoAdmin=await HemoAdminPolicy.IsAdmin(RoleService.db,userRoleInfo,cancellationToken);
-        if(hemoAdmin)queryable=HemoAdminPolicy.ManagedRoles(RoleService.db,userRoleInfo).AsNoTracking();
+        if(hemoAdmin)queryable=HemoAdminPolicy.AssignableRoles(RoleService.db,userRoleInfo).AsNoTracking();
         int MinRoleLevel = 0;
         try
         {

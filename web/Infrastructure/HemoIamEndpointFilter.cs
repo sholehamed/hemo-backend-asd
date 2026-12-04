@@ -23,8 +23,6 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         var path=(http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
         if(string.IsNullOrEmpty(path))return Results.Forbid();
         path="/"+path.Trim('/');
-        // The current slice protects the organization picker; other organization operations keep existing behavior.
-        if(path.StartsWith("/Identity/OrgLocation",StringComparison.OrdinalIgnoreCase)&&!path.Equals("/Identity/OrgLocation/SimpleBindPaging",StringComparison.OrdinalIgnoreCase))return await next(context);
         // Existing role selection and menu/page checks are shared by all clinical roles.
         if(path.Equals("/Identity/RoleAccess/CheckPagePermission",StringComparison.OrdinalIgnoreCase)||
            path.Equals("/Identity/Menu/MenuBindUserMenu",StringComparison.OrdinalIgnoreCase)||
@@ -80,6 +78,17 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
             return Results.Forbid();
         if(hemoAdmin)
         {
+            // Shared configuration is inspectable, not mutable, by a facility administrator.
+            var group=normalized.Split('/')[2];
+            if(new[]{"menu","menuapi","api","subsystem","orglocationtype"}.Contains(group))
+            {
+                var allowed=method=="post"&&normalized.EndsWith("/bindpaging")||
+                    method=="get"&&(normalized=="/identity/menu/menubindtreemenu"||normalized=="/identity/menuapi/bindbymenu/{menuguid}");
+                if(!allowed)return Results.Forbid();
+            }
+            if(group=="orglocation"&&!(method=="post"&&(normalized.EndsWith("/bindpaging")||normalized.EndsWith("/simplebindpaging"))||
+               method=="get"&&normalized=="/identity/orglocation/{guid}"||method=="put"&&normalized=="/identity/orglocation"))
+                return Results.Forbid();
             // These legacy operations are not used by the scoped role editor.
             if(context.Arguments.Any(x=>x is UpdateRoleAccessCommand or RoleAccessUpdateAccessFromOrglocationCommand)||
                normalized=="/identity/roleaccess/findall"||normalized=="/identity/roleaccess/{guid}"&&method=="get"||

@@ -1,7 +1,12 @@
 using Application.Common.Utility.Security;
 using Application.Core.MasterData_core;
 using Application.Repository.Services;
-using Application.Core.Role_core.Commands.DeleteRole;
+using Application.Core.User_core.Commands.UpdateUser;
+using Application.Core.User_core.Commands.UserBlockUser;
+using Application.Core.User_core.Commands.UserLockUser;
+using Application.Core.User_core.Commands.UserLogoutByAdmin;
+using Application.Core.UserRole_core.Commands.CreateUserRole;
+using Application.Core.UserRole_core.Commands.UpdateUserRole;
 using Application.Core.RoleAccess_core.Commands.RoleAccessCopyRoleAccess;
 using Application.Core.RoleAccess_core.Commands.UpdateRoleAccess;
 using Application.Core.RoleAccess_core.Commands.RoleAccessUpdateAccessFromOrglocation;
@@ -20,7 +25,12 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         path="/"+path.Trim('/');
         // Existing role selection and menu/page checks are shared by all clinical roles.
         if(path.Equals("/Identity/RoleAccess/CheckPagePermission",StringComparison.OrdinalIgnoreCase)||
-           path.Equals("/Identity/Menu/MenuBindUserMenu",StringComparison.OrdinalIgnoreCase))return await next(context);
+           path.Equals("/Identity/Menu/MenuBindUserMenu",StringComparison.OrdinalIgnoreCase)||
+           path.Equals("/Identity/UserRole/GetCurrentUserRoles",StringComparison.OrdinalIgnoreCase))return await next(context);
+        // Preserve the template's existing authentication, password recovery and self-service flows.
+        if(path.StartsWith("/Identity/User/",StringComparison.OrdinalIgnoreCase)&&
+           new[]{"Login","SignUp","RefreshToken","UserLogout","UserResetPassword","UserForgetPassword","GoogleLogin","UserNotificationLoginCommand","GetERPDashboard"}
+               .Contains(path.Split('/').Last(),StringComparer.OrdinalIgnoreCase))return await next(context);
         var auth=http.RequestServices.GetRequiredService<AuthService>();
         var users=http.RequestServices.GetRequiredService<UserService>();
         var roles=http.RequestServices.GetRequiredService<UserRoleService>();
@@ -39,6 +49,18 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         var apis=roles.db.Api.Where(a=>a.Active&&!a.IsPublic&&a.APITypeName.ToLower()==method&&a.DownstreamPathTemplate.ToLower()==normalized);
         if(!await roles.db.RoleAccess.AnyAsync(a=>a.RoleGUID==actor.RoleGuid&&
             (a.ApiGUID.HasValue&&apis.Any(x=>x.GUID==a.ApiGUID.Value)||!a.ApiGUID.HasValue&&a.Menu.MenuApis.Any(x=>apis.Any(y=>y.GUID==x.ApiGUID))),ct))
+            return Results.Forbid();
+        if(normalized.StartsWith("/identity/user/")||normalized=="/identity/user")
+        {
+            var target=context.Arguments.Select(x=>x switch {
+                UpdateUserCommand v=>v.GUID,UserBlockUserCommand v=>v.GUID,UserLockUserCommand v=>v.GUID,
+                UserLogoutByAdminCommand v=>v.GUID,Guid v=>v,_=>Guid.Empty}).FirstOrDefault(x=>x!=Guid.Empty);
+            if(target!=Guid.Empty&&(!await roles.db.UserRole.AnyAsync(r=>r.UserGUID==target&&r.OrgLocationGUID==actor.OrgLocationGUID,ct)||
+                await roles.db.UserRole.AnyAsync(r=>r.UserGUID==target&&(r.Role.Gkey<=2||r.Role.ConvertID==HemoAdminPolicy.Marker||r.OrgLocationGUID!=actor.OrgLocationGUID),ct)))
+                return Results.Forbid();
+        }
+        var assignedRole=context.Arguments.Select(x=>x switch {CreateUserRoleCommand v=>v.RoleGUID,UpdateUserRoleCommand v=>v.RoleGUID,_=>Guid.Empty}).FirstOrDefault(x=>x!=Guid.Empty);
+        if(assignedRole!=Guid.Empty&&await roles.db.Role.AnyAsync(r=>r.GUID==assignedRole&&(r.Gkey<=2||r.ConvertID==HemoAdminPolicy.Marker),ct))
             return Results.Forbid();
         if(await HemoAdminPolicy.IsAdmin(roles.db,actor,ct))
         {

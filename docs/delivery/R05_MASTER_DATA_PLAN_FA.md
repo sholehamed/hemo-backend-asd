@@ -91,3 +91,6 @@
 
 ### اصلاح Fixture در CI SQL مرحله R05-03B
 - 1e891698: مرورگر (47374945214) سبز، admission CI (47374945217) در BloodBankSqlWorkflowTests به علت IX_RoleAccess_Gkey تکراری (78) شکست خورد. RoleAccess.OnAdd از MAX ثبت‌شده در DB کلید می‌سازد؛ دو grant fixture در یک SaveChanges کلید یکسان گرفته‌اند. همان الگوی seed موجود (SaveChanges جداگانه برای هر grant) در تست اعمال شد و ثبت هر دو grant نیز assert شد. زیرساخت شرکت، قید یکتایی و تمام assertionهای عملیاتی بدون تغییر. CI اصلاحی هنوز تأیید نشده.
+
+## R05-03C — Seed و provision
+- 8a74279b هر دو CI (47376731607،47376731641) سبز. فلگ مستقل HemoSeed:IncludeReferenceCatalogs ضمن فعال کردن مدیر اطلاعات پایه، یک بیمه و یک منبع تأمین آموزشی با ConvertID پایدار ایجاد می‌کند؛ مقدار و Active موجود بازنویسی نمی‌شود. نقش پذیرش/مسئول فقط insurance lookup، نقش بانک/مسئول فقط supply/equipment lookup در صورت فعال بودن بانک؛ مدیر همان حساب فقط CRUD کاتالوگ. شناسنامه تجهیزات از seed قبلی کیفیت استفاده می‌شود، تجهیز عملیاتی جدید بدون فرآیند کیفیت ایجاد نمی‌شود. تست opt-in/idempotency و HTTP اضافه؛ CI جدید pending.

@@ -12,6 +12,9 @@ public static class HemoMasterDataDemoSeed
     public const string CarePath="/hemo/master-data/care-locations";
     public const string CareLookupPath="/hemo/master-data/care-lookup";
     public const string LocationHistoryPath="/hemo/master-data/location-history";
+    public const string ReferencePath="/hemo/master-data/references";
+    public const string InsuranceLookupPath="/hemo/master-data/insurance-lookup";
+    public const string BankReferenceLookupPath="/hemo/master-data/bank-reference-lookup";
     private const string Prefix="HEMO-DEMO-ST02:",Marker="HEMO-R05-MASTER:";
     public static readonly HemoDemoSeed.Account Manager=new("MasterDataManager","hemo.masterdata.manager","HEMO | مدیر اطلاعات پایه","مدیر اطلاعات پایه",[]);
     public static readonly (string Key,string Method,string Path)[] Endpoints=[
@@ -29,7 +32,15 @@ public static class HemoMasterDataDemoSeed
         ("care-lookup","post","/Identity/HemoMasterData/CareBedLookup"),
         ("location-history","get","/Identity/PatientAdmission/{guid:guid}/LocationHistory")
     ];
-    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct,bool includeCareLocations=false)
+    public static readonly (string Key,string Method,string Path)[] ReferenceEndpoints=[
+        ("reference-list","post","/Identity/HemoMasterData/ReferenceCatalogList"),
+        ("reference-create","post","/Identity/HemoMasterData/ReferenceCatalogCreate"),
+        ("reference-edit","post","/Identity/HemoMasterData/ReferenceCatalogEdit"),
+        ("insurance-lookup","post","/Identity/HemoMasterData/InsuranceLookup"),
+        ("supply-lookup","post","/Identity/HemoMasterData/SupplySourceLookup"),
+        ("equipment-lookup","post","/Identity/HemoMasterData/BankEquipmentLookup")
+    ];
+    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct,bool includeCareLocations=false,bool includeReferences=false,bool includeBank=false)
     {
         var root=await db.Menu.SingleOrDefaultAsync(m=>m.routerLink=="/Hemo",ct);
         if(root==null)
@@ -54,7 +65,7 @@ public static class HemoMasterDataDemoSeed
         var admin=await MenuFor(Path,"مدیریت پزشکان",true);
         var lookup=await MenuFor(LookupMenuPath,"انتخاب پزشک (داخلی)",false);
         var apiIds=new Dictionary<string,Guid>();
-        foreach(var e in includeCareLocations?Endpoints.Concat(CareEndpoints):Endpoints.AsEnumerable())
+        foreach(var e in Endpoints.Concat(includeCareLocations?CareEndpoints:Array.Empty<(string Key,string Method,string Path)>()).Concat(includeReferences?ReferenceEndpoints:Array.Empty<(string Key,string Method,string Path)>()))
         {
             var api=await db.Api.SingleOrDefaultAsync(x=>x.SubSystemGUID==subsystem&&x.APITypeName==e.Method&&x.DownstreamPathTemplate==e.Path,ct);
             if(api==null)
@@ -127,6 +138,33 @@ public static class HemoMasterDataDemoSeed
                         }
                         else if(bed.RoomGUID!=room.GUID)throw new InvalidOperationException("Demo bed parent mismatch.");
                     }
+            }
+        }
+        if(includeReferences)
+        {
+            var reference=await MenuFor(ReferencePath,"مدیریت بیمه و منابع تأمین",true);
+            var insuranceLookup=await MenuFor(InsuranceLookupPath,"انتخاب بیمه (داخلی)",false);
+            await Map(reference,new[]{apiIds["capabilities"],apiIds["reference-list"],apiIds["reference-create"],apiIds["reference-edit"]},new[]{manager.GUID});
+            await Map(insuranceLookup,new[]{apiIds["insurance-lookup"]},admissionRoles);
+            if(includeBank)
+            {
+                var bankLookup=await MenuFor(BankReferenceLookupPath,"انتخاب اطلاعات بانک خون (داخلی)",false);
+                var bankRoles=await db.Role.Where(x=>x.OrgLocationGUID==org&&(x.ConvertID==Prefix+"BloodBank"||x.ConvertID==Prefix+"BankSupervisor")).Select(x=>x.GUID).ToListAsync(ct);
+                await Map(bankLookup,new[]{apiIds["supply-lookup"],apiIds["equipment-lookup"]},bankRoles);
+            }
+            if(!await db.HemoInsurance.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+"Insurance",ct))
+            {
+                if(await db.HemoInsurance.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name=="بیمه آموزشی R05",ct))
+                    throw new InvalidOperationException("Demo insurance label conflicts with an existing reference.");
+                db.HemoInsurance.Add(new HemoInsurance{OrgLocationGUID=org,Name="بیمه آموزشی R05",ConvertID=Marker+"Insurance"});
+                await db.SaveChangesAsync(ct);
+            }
+            if(!await db.HemoSupplySource.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+"SupplySource",ct))
+            {
+                if(await db.HemoSupplySource.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name=="منبع تأمین آموزشی R05",ct))
+                    throw new InvalidOperationException("Demo supply label conflicts with an existing reference.");
+                db.HemoSupplySource.Add(new HemoSupplySource{OrgLocationGUID=org,Name="منبع تأمین آموزشی R05",ConvertID=Marker+"SupplySource"});
+                await db.SaveChangesAsync(ct);
             }
         }
         var doctor=await db.User.SingleAsync(x=>x.ConvertID==Prefix+"Doctor",ct);

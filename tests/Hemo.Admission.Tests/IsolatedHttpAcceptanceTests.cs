@@ -156,6 +156,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                 settings["HemoSeed:IncludeDashboardSamples"]="true";
                 settings["HemoSeed:IncludeMasterData"]="true";
                 settings["HemoSeed:IncludeCareLocations"]="true";
+                settings["HemoSeed:IncludeReferenceCatalogs"]="true";
                 await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),CancellationToken.None);
                 var users=await db.UserRole.AsNoTracking().Include(x=>x.User).ToListAsync();
                 Assert.Equal(16,users.Count);
@@ -565,10 +566,38 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{}),HttpStatusCode.Forbidden);
             await Json(await client.GetAsync(admission+"/"+careId+"/LocationHistory"));
             Actor(masterManager);await Expect(await client.GetAsync(admission+"/"+careId+"/LocationHistory"),HttpStatusCode.Forbidden);
+            // R05 references: real HTTP grants, server-owned snapshots and existing equipment interlocks.
+            Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.ReferencePath}))).GetBoolean());
+            var refInsurance=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="Insurance"}))).GetProperty("data").EnumerateArray());
+            var insuranceId=refInsurance.GetProperty("guid").GetGuid();
+            var refSupply=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="SupplySource"}))).GetProperty("data").EnumerateArray());
+            var supplyId=refSupply.GetProperty("guid").GetGuid();
+            await Expect(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/BankEquipmentLookup",new{purpose="Receive"}),HttpStatusCode.Forbidden);
+            Actor("hemo.admission");
+            Assert.True((await Json(await client.GetAsync(admission+"/Capabilities"))).GetProperty("insuranceLookup").GetBoolean());
+            Assert.Equal(insuranceId,Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}))).GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="Insurance"}),HttpStatusCode.Forbidden);
+            var insuredId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-INS",Insurance="Untrusted",InsuranceGuid=insuranceId}),HttpStatusCode.Created)).GetGuid();
+            var insuredDetail=await Json(await client.GetAsync(admission+"/"+insuredId));
+            Assert.Equal(insuranceId,insuredDetail.GetProperty("insuranceGuid").GetGuid());Assert.Equal("بیمه آموزشی R05",insuredDetail.GetProperty("insurance").GetString());
+            Actor("hemo.bloodbank");
+            var refCaps=await Json(await client.GetAsync(bankApi+"/Capabilities"));
+            Assert.True(refCaps.GetProperty("supplySourceLookup").GetBoolean());Assert.True(refCaps.GetProperty("receiveEquipmentLookup").GetBoolean());Assert.True(refCaps.GetProperty("temperatureEquipmentLookup").GetBoolean());
+            Assert.Equal(supplyId,Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/SupplySourceLookup",new{}))).GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            var refEquipment=(await Json(await client.PostAsJsonAsync(masterApi+"/BankEquipmentLookup",new{purpose="Receive",search="DEMO-ST07-FRIDGE"}))).GetProperty("data").EnumerateArray().Single();
+            var refEquipmentId=refEquipment.GetProperty("guid").GetGuid();
+            var referenceUnit=(await Json(await client.PostAsJsonAsync(bankApi+"/Receive",receive with{UnitCode="FIX-HTTP-REF",SupplySource="Untrusted",EquipmentCode="WRONG-CODE",SupplySourceGuid=supplyId,EquipmentGuid=refEquipmentId,ReceivedAt=DateTimeOffset.UtcNow.AddMinutes(-1),ExpiresAt=DateTimeOffset.UtcNow.AddDays(1)}),HttpStatusCode.Created)).GetGuid();
+            var referenceUnitDetail=Read<UnitDetail>(await Json(await client.GetAsync(bankApi+"/Unit/"+referenceUnit)));
+            Assert.Equal(supplyId,referenceUnitDetail.Unit.SupplySourceGuid);Assert.Equal("منبع تأمین آموزشی R05",referenceUnitDetail.Unit.SupplySource);
+            Assert.Equal(refEquipmentId,referenceUnitDetail.Unit.EquipmentGuid);Assert.Equal("DEMO-ST07-FRIDGE",referenceUnitDetail.Unit.EquipmentCode);
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/SupplySourceLookup",new{}),HttpStatusCode.Forbidden);
             if(browserEnabled)
             {
                 // Pass ephemeral credentials through stdin only. Never write them to disk, command line or logs.
-                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.masterdata.manager"}.ToDictionary(
+                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.masterdata.manager","hemo.bloodbank"}.ToDictionary(
                     name=>name,name=>new{token=Token(name),role=actors[name].Role});
                 using var browser=new Process{StartInfo=new ProcessStartInfo("node"){
                     UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}};

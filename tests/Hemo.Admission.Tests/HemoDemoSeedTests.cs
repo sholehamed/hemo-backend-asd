@@ -133,6 +133,24 @@ public class HemoDemoSeedTests
             Assert.Equal(2,await db.HemoBed.CountAsync(ct));
             Assert.Empty(await db.PatientAdmission.ToListAsync(ct));
             Assert.Empty(await db.PatientAdmissionLocationEvent.ToListAsync(ct));
+            Assert.Empty(await db.HemoInsurance.ToListAsync(ct));Assert.Empty(await db.HemoSupplySource.ToListAsync(ct));
+            var beforeRefs=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeReferenceCatalogs"]="true";
+            cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var insurance=Assert.Single(await db.HemoInsurance.ToListAsync(ct));
+            Assert.Equal("بیمه آموزشی R05",insurance.Name);
+            Assert.Equal("منبع تأمین آموزشی R05",Assert.Single(await db.HemoSupplySource.ToListAsync(ct)).Name);
+            var refs=new[]{HemoMasterDataDemoSeed.ReferencePath,HemoMasterDataDemoSeed.InsuranceLookupPath};
+            Assert.True(beforeRefs.SetEquals(await db.RoleAccess.Where(x=>!refs.Contains(x.Menu.routerLink)).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            Assert.Equal(6,await db.RoleAccess.CountAsync(x=>refs.Contains(x.Menu.routerLink),ct));
+            Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.BankReferenceLookupPath,ct));
+            insurance.Name="Renamed insurance";insurance.Active=false;await db.SaveChangesAsync(ct);
+            count=await db.RoleAccess.CountAsync(ct);await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));
+            Assert.False(Assert.Single(await db.HemoInsurance.ToListAsync(ct)).Active);
+            Assert.Equal("Renamed insurance",Assert.Single(await db.HemoInsurance.ToListAsync(ct)).Name);
+            Assert.Empty(await db.BankBloodUnit.ToListAsync(ct));
         }
         finally{await db.Database.EnsureDeletedAsync(ct);}
     }

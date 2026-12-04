@@ -37,6 +37,7 @@ public class UpdateAdmissionCommandHandler(PatientAdmissionService admissions,Us
         {
             if(r.PhysicianUserGuid!=a.PhysicianUserGUID)
             {
+                if(!await MasterDataAccess.Can(roles,scope,"post","/PhysicianLookup",ct))throw new ForbiddenAccessException();
                 a.Physician=await PhysicianDirectory.ResolveName(roles.db,scope.OrgLocationGUID,r.PhysicianUserGuid.Value,ct);
                 a.PhysicianUserGUID=r.PhysicianUserGuid;
             }

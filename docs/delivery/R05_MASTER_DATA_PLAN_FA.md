@@ -72,3 +72,6 @@
 
 ### اصلاح CI تاریخچه محل بستری
 - 070689c3: هر دو Workflow در کامپایل پروژه تست با CS0246 شکست خوردند؛ namespace Application.Core.PatientAdmission_core در AdmissionWorkflowTests.cs وارد نشده بود. using لازم افزوده شد؛ منطق عملیاتی، migration، assertionها و کنترل دسترسی تغییر نکردند. تست‌های نسخه اصلاحی هنوز تأیید نشده‌اند.
+
+## R05-02C / Provision و Seed
+- 23e43873 هر دو CI سبز (47360359559،47360359671). فلگ مستقل IncludeCareLocations (ضمنی IncludeMasterData) فقط Development؛ مدیر موجود یک منوی خصوصی جدید با grantهای صریح List/Create/Edit/Capabilities دریافت می‌کند. پذیرش و مسئول پذیرش فقط lookup و تاریخچه؛ viewer فقط history با detail. منوهای داخلی جدا؛ ۶۲ مسیر R02 بدون تغییر. داده آموزشی یک بخش، یک اتاق، دو تخت بدون ایجاد پذیرش؛ اجرای دوباره بر اساس ConvertID و حفظ نام/Active تغییر یافته؛ هیچ reset مجوز قدیمی. تست seed و HTTP اضافه؛ CI جدید pending.

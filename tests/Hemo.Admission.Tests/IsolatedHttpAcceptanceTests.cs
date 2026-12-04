@@ -155,6 +155,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                 settings["HemoSeed:IncludeR02Pages"]="true";
                 settings["HemoSeed:IncludeDashboardSamples"]="true";
                 settings["HemoSeed:IncludeMasterData"]="true";
+                settings["HemoSeed:IncludeCareLocations"]="true";
                 await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),CancellationToken.None);
                 var users=await db.UserRole.AsNoTracking().Include(x=>x.User).ToListAsync();
                 Assert.Equal(16,users.Count);
@@ -541,6 +542,29 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor("hemo.viewer");
             await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}),HttpStatusCode.Forbidden);
             Assert.False((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu="/hemo/master-data/physicians"}))).GetBoolean());
+            // R05 care catalog: real HTTP role boundaries and persisted snapshots.
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.CarePath}))).GetBoolean());
+            var wardPage=await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}));
+            var wardId=Assert.Single(wardPage.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid();
+            var newRoom=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Room",name="Synthetic HTTP room",parentGuid=wardId}))).GetGuid();
+            var newBed=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Bed",name="Synthetic HTTP bed",parentGuid=newRoom}))).GetGuid();
+            Actor("hemo.admission");
+            var admissionCaps=await Json(await client.GetAsync(admission+"/Capabilities"));
+            Assert.True(admissionCaps.GetProperty("careBedLookup").GetBoolean());Assert.True(admissionCaps.GetProperty("locationHistory").GetBoolean());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Denied"}),HttpStatusCode.Forbidden);
+            var careChoice=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{roomGuid=newRoom}))).GetProperty("data").EnumerateArray());
+            Assert.Equal(newBed,careChoice.GetProperty("bedGuid").GetGuid());
+            var careId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-CARE",BedGuid=newBed}),HttpStatusCode.Created)).GetGuid();
+            var careDetail=await Json(await client.GetAsync(admission+"/"+careId));
+            Assert.Equal(newBed,careDetail.GetProperty("bedGuid").GetGuid());Assert.Equal("Synthetic HTTP room",careDetail.GetProperty("roomName").GetString());
+            var careHistory=await Json(await client.GetAsync(admission+"/"+careId+"/LocationHistory"));
+            Assert.Equal("Initial",Assert.Single(careHistory.GetProperty("data").EnumerateArray()).GetProperty("action").GetString());
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{}),HttpStatusCode.Forbidden);
+            await Json(await client.GetAsync(admission+"/"+careId+"/LocationHistory"));
+            Actor(masterManager);await Expect(await client.GetAsync(admission+"/"+careId+"/LocationHistory"),HttpStatusCode.Forbidden);
             if(browserEnabled)
             {
                 // Pass ephemeral credentials through stdin only. Never write them to disk, command line or logs.

@@ -9,6 +9,9 @@ public static class HemoMasterDataDemoSeed
 {
     public const string Path="/hemo/master-data/physicians";
     public const string LookupMenuPath="/hemo/master-data/lookup";
+    public const string CarePath="/hemo/master-data/care-locations";
+    public const string CareLookupPath="/hemo/master-data/care-lookup";
+    public const string LocationHistoryPath="/hemo/master-data/location-history";
     private const string Prefix="HEMO-DEMO-ST02:",Marker="HEMO-R05-MASTER:";
     public static readonly HemoDemoSeed.Account Manager=new("MasterDataManager","hemo.masterdata.manager","HEMO | مدیر اطلاعات پایه","مدیر اطلاعات پایه",[]);
     public static readonly (string Key,string Method,string Path)[] Endpoints=[
@@ -19,7 +22,14 @@ public static class HemoMasterDataDemoSeed
         ("create","post","/Identity/HemoMasterData/PhysicianCreate"),
         ("edit","post","/Identity/HemoMasterData/PhysicianEdit")
     ];
-    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct)
+    public static readonly (string Key,string Method,string Path)[] CareEndpoints=[
+        ("care-list","post","/Identity/HemoMasterData/CareLocationList"),
+        ("care-create","post","/Identity/HemoMasterData/CareLocationCreate"),
+        ("care-edit","post","/Identity/HemoMasterData/CareLocationEdit"),
+        ("care-lookup","post","/Identity/HemoMasterData/CareBedLookup"),
+        ("location-history","get","/Identity/PatientAdmission/{guid:guid}/LocationHistory")
+    ];
+    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct,bool includeCareLocations=false)
     {
         var root=await db.Menu.SingleOrDefaultAsync(m=>m.routerLink=="/Hemo",ct);
         if(root==null)
@@ -44,7 +54,7 @@ public static class HemoMasterDataDemoSeed
         var admin=await MenuFor(Path,"مدیریت پزشکان",true);
         var lookup=await MenuFor(LookupMenuPath,"انتخاب پزشک (داخلی)",false);
         var apiIds=new Dictionary<string,Guid>();
-        foreach(var e in Endpoints)
+        foreach(var e in includeCareLocations?Endpoints.Concat(CareEndpoints):Endpoints.AsEnumerable())
         {
             var api=await db.Api.SingleOrDefaultAsync(x=>x.SubSystemGUID==subsystem&&x.APITypeName==e.Method&&x.DownstreamPathTemplate==e.Path,ct);
             if(api==null)
@@ -73,8 +83,52 @@ public static class HemoMasterDataDemoSeed
                     {db.RoleAccess.Add(new RoleAccess{RoleGUID=role,MenuGUID=m.GUID,ApiGUID=id});await db.SaveChangesAsync(ct);}
             }
         }
-        await Map(admin,apiIds.Values,new[]{manager.GUID});
+        await Map(admin,Endpoints.Select(e=>apiIds[e.Key]),new[]{manager.GUID});
         await Map(lookup,new[]{apiIds["capabilities"],apiIds["lookup"]},admissionRoles);
+        if(includeCareLocations)
+        {
+            var care=await MenuFor(CarePath,"مدیریت بخش، اتاق و تخت",true);
+            var careLookup=await MenuFor(CareLookupPath,"انتخاب محل بستری (داخلی)",false);
+            var history=await MenuFor(LocationHistoryPath,"تاریخچه محل بستری (داخلی)",false);
+            await Map(care,new[]{apiIds["capabilities"],apiIds["care-list"],apiIds["care-create"],apiIds["care-edit"]},new[]{manager.GUID});
+            await Map(careLookup,new[]{apiIds["care-lookup"]},admissionRoles);
+            var viewer=await db.Role.Where(x=>x.OrgLocationGUID==org&&x.ConvertID==Prefix+"Viewer").Select(x=>x.GUID).ToListAsync(ct);
+            await Map(history,new[]{apiIds["location-history"]},admissionRoles.Concat(viewer));
+            // Do not match on labels: a renamed or disabled seed-owned location must stay as edited.
+            var ward=await db.HemoWard.IgnoreQueryFilters().SingleOrDefaultAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+"Ward",ct);
+            if(ward==null)
+            {
+                if(await db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name=="بخش آموزشی R05",ct))
+                    throw new InvalidOperationException("Demo ward label conflicts with an existing ward.");
+                ward=new HemoWard{OrgLocationGUID=org,Name="بخش آموزشی R05",ConvertID=Marker+"Ward"};
+                db.HemoWard.Add(ward);await db.SaveChangesAsync(ct);
+            }
+            if(!ward.IsDelete)
+            {
+                var room=await db.HemoRoom.IgnoreQueryFilters().SingleOrDefaultAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+"Room",ct);
+                if(room==null)
+                {
+                    if(await db.HemoRoom.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.WardGUID==ward.GUID&&x.Name=="اتاق آموزشی ۱",ct))
+                        throw new InvalidOperationException("Demo room label conflicts with an existing room.");
+                    room=new HemoRoom{OrgLocationGUID=org,WardGUID=ward.GUID,Name="اتاق آموزشی ۱",ConvertID=Marker+"Room"};
+                    db.HemoRoom.Add(room);await db.SaveChangesAsync(ct);
+                }
+                else if(room.WardGUID!=ward.GUID)throw new InvalidOperationException("Demo room parent mismatch.");
+                if(!room.IsDelete)
+                    foreach(var number in new[]{"R05-B01","R05-B02"})
+                    {
+                        var bed=await db.HemoBed.IgnoreQueryFilters().SingleOrDefaultAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+number,ct);
+                        if(bed==null)
+                        {
+                            if(await db.HemoBed.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.RoomGUID==room.GUID&&x.Number==number,ct))
+                                throw new InvalidOperationException("Demo bed number conflicts with an existing bed.");
+                            db.HemoBed.Add(new HemoBed{OrgLocationGUID=org,RoomGUID=room.GUID,Number=number,ConvertID=Marker+number});
+                            await db.SaveChangesAsync(ct);
+                        }
+                        else if(bed.RoomGUID!=room.GUID)throw new InvalidOperationException("Demo bed parent mismatch.");
+                    }
+            }
+        }
         var doctor=await db.User.SingleAsync(x=>x.ConvertID==Prefix+"Doctor",ct);
         if(!await db.HemoPhysicianProfile.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.UserGUID==doctor.GUID,ct))
         {

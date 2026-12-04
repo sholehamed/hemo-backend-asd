@@ -201,7 +201,8 @@ public static class HemoDemoSeed
         var includeSamples=includeDeliverySamples||config.GetValue<bool>("HemoSeed:IncludeTransfusionSamples");
         var includeTransfusion=includeHv||includeSamples||config.GetValue<bool>("HemoSeed:IncludeTransfusion");
         var includeBank=includeTransfusion||config.GetValue<bool>("HemoSeed:IncludeBloodBank");
-        var includeMasterData=config.GetValue<bool>("HemoSeed:IncludeMasterData");
+        var includeCareLocations=config.GetValue<bool>("HemoSeed:IncludeCareLocations");
+        var includeMasterData=includeCareLocations||config.GetValue<bool>("HemoSeed:IncludeMasterData");
         var includeRequests=includeMasterData||includeBank||config.GetValue<bool>("HemoSeed:IncludeBloodRequests");
         var accounts=DemoAccounts(includeRequests,includeBank,includeTransfusion,includeHv,includeQuality);
         if(includeDashboardSamples||includeDashboardPages)accounts=[..accounts,DashboardManager];
@@ -367,7 +368,7 @@ public static class HemoDemoSeed
         if(includeQualitySamples)await HemoQualitySampleSeed.ApplyAsync(db,org.GUID,ct);
         if(includeDashboardPages)await HemoDashboardRouteSeed.ApplyAsync(db,apis,endpointMenus,accounts,ct);
         if(includeDashboardSamples)await HemoDashboardSampleSeed.ApplyAsync(db,org.GUID,ct);
-        if(includeMasterData)await HemoMasterDataDemoSeed.ApplyAsync(db,org.GUID,subsystem.GUID,ct);
+        if(includeMasterData)await HemoMasterDataDemoSeed.ApplyAsync(db,org.GUID,subsystem.GUID,ct,includeCareLocations);
         await tx.CommitAsync(ct);
     }
 }

@@ -8,3 +8,6 @@
 
 ## تاریخچه محل بستری
 GET /Identity/PatientAdmission/{guid}/LocationHistory?pageNumber=1&pageSize=20، نیازمند مجوز endpoint و detail همان پرونده، در مرکز جاری. پاسخ PaginatedList<AdmissionLocationEventView> (guid,action,previousBedGuid,previousWard,previousRoomName,previousBedNumber,bedGuid,ward,roomName,bedNumber,actorUserGuid,actorRoleGuid,occurredAt). AdmissionCapabilities.locationHistory اختیاری؛ Initial ثبت جدید، Changed تغییر واقعی، هیچ رویداد تکراری برای تغییر صرفاً یادداشت یا حفظ snapshot. پرونده قبل از R05 تاریخچه گذشته ساختگی ندارد؛ اولین تغییر پس از migration snapshot قبل/بعد را ثبت می‌کند. ثبت رویداد و پذیرش در یک SaveChanges، بدون Endpoint ایجاد/ویرایش/حذف مستقیم تاریخچه. ثبت محل به معنی انتقال فیزیکی یا اشغال تخت نیست. Production provisioning هنوز باقی است.
+
+## Provision آموزشی R05-02C
+علاوه بر تنظیمات HEMO Development و رمز مدیر اطلاعات پایه، HemoSeed__IncludeCareLocations=true را تنظیم کنید. این فلگ IncludeMasterData را نیز فعال می‌کند. یک بخش آموزشی R05، اتاق آموزشی ۱ و R05-B01/R05-B02 ساخته می‌شوند. حساب جدیدی لازم نیست. مدیر اطلاعات پایه: /hemo/master-data/care-locations؛ پذیرش/مسئول: lookup و LocationHistory؛ بیننده: فقط LocationHistory با مجوز detail. در تولید APIهای جدید و مسیر تاریخچه با الگوی {guid:guid} از OpenAPI و grant مستقیم به نقش‌های مصوب ثبت شوند؛ seed آموزشی اجرا نشود. انتخاب تخت به معنای خالی بودن آن نیست.

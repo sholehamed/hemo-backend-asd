@@ -86,6 +86,7 @@ public class HemoDemoSeedTests
             settings["HemoSeed:IncludeBloodRequests"]="true";
             await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);
             Assert.Empty(await db.HemoPhysicianProfile.ToListAsync(ct));
+            Assert.Empty(await db.HemoWard.ToListAsync(ct));
             Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.Path,ct));
             var before=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
             settings["HemoSeed:IncludeMasterData"]="true";
@@ -108,7 +109,30 @@ public class HemoDemoSeedTests
             await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
             Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
             Assert.False(Assert.Single(await db.HemoPhysicianProfile.ToListAsync(ct)).Active);
+            Assert.Empty(await db.HemoWard.ToListAsync(ct));
+            var priorGrants=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeCareLocations"]="true";
+            cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var ward=Assert.Single(await db.HemoWard.ToListAsync(ct));var room=Assert.Single(await db.HemoRoom.ToListAsync(ct));
+            Assert.Equal(ward.GUID,room.WardGUID);
+            var beds=await db.HemoBed.ToListAsync(ct);Assert.Equal(2,beds.Count);
+            Assert.All(beds,b=>Assert.Equal(room.GUID,b.RoomGUID));
+            var newPaths=new[]{HemoMasterDataDemoSeed.CarePath,HemoMasterDataDemoSeed.CareLookupPath,HemoMasterDataDemoSeed.LocationHistoryPath};
+            Assert.True(priorGrants.SetEquals(await db.RoleAccess.Where(x=>!newPaths.Contains(x.Menu.routerLink)).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            var careGrants=await db.RoleAccess.Where(x=>newPaths.Contains(x.Menu.routerLink)).Include(x=>x.Api).Include(x=>x.Role).ToListAsync(ct);
+            Assert.Equal(9,careGrants.Count);
+            Assert.All(careGrants.Where(x=>x.MenuGUID==db.Menu.Single(m=>m.routerLink==HemoMasterDataDemoSeed.CarePath).GUID),x=>Assert.Equal(assignment.RoleGUID,x.RoleGUID));
+            Assert.All(careGrants.Where(x=>x.Api!.DownstreamPathTemplate.EndsWith("/CareBedLookup")),x=>Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor"}));
+            Assert.All(careGrants.Where(x=>x.Api!.DownstreamPathTemplate.EndsWith("/LocationHistory")),x=>Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor","HEMO-DEMO-ST02:Viewer"}));
+            ward.Active=false;ward.Name="Renamed fixture";await db.SaveChangesAsync(ct);
+            count=await db.RoleAccess.CountAsync(ct);await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));
+            Assert.Equal("Renamed fixture",Assert.Single(await db.HemoWard.ToListAsync(ct)).Name);
+            Assert.False(Assert.Single(await db.HemoWard.ToListAsync(ct)).Active);
+            Assert.Equal(2,await db.HemoBed.CountAsync(ct));
             Assert.Empty(await db.PatientAdmission.ToListAsync(ct));
+            Assert.Empty(await db.PatientAdmissionLocationEvent.ToListAsync(ct));
         }
         finally{await db.Database.EnsureDeletedAsync(ct);}
     }

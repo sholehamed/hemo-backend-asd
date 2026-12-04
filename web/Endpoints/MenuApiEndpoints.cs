@@ -13,7 +13,7 @@ public class MenuApi : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(MenuApiFindAll,"FindAll")
             .MapPost(GetMenuApiWithPagination,"BindPaging")
             .MapPost(CreateMenuApi)

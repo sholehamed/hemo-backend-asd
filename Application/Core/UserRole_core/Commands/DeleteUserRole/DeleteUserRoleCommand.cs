@@ -31,13 +31,12 @@ public class DeleteUserRoleCommandHandler : IRequestHandler<DeleteUserRoleComman
         {
             throw new ServiceExeption("خطای امنیتی رخ داده است");
         }
-        Guard.Against.NotFound(request.GUID, entity);
         await RoleService.RoleIsValid(entity.RoleGUID);
         if(await HemoAdminPolicy.IsAdmin(UserRoleService.db,userRoleInfo,cancellationToken))
         {
             await HemoAdminPolicy.RequireAssignment(UserRoleService.db,userRoleInfo,entity.UserGUID,entity.RoleGUID,entity.OrgLocationGUID,cancellationToken);
             var user=await UserRoleService.db.User.SingleAsync(u=>u.GUID==entity.UserGUID,cancellationToken);
-            if(user.ConvertID!=HemoAdminPolicy.UserMarker(userRoleInfo.OrgLocationGUID)&&
+            if(!HemoAdminPolicy.IsProvisionedUser(user,userRoleInfo.OrgLocationGUID)&&
                !await UserRoleService.Table.AnyAsync(r=>r.UserGUID==entity.UserGUID&&r.GUID!=entity.GUID,cancellationToken))
                 throw new ServiceExeption("برای حساب قدیمی، آخرین نقش را حذف نکنید؛ حساب را مسدود کنید.");
         }
@@ -48,6 +47,10 @@ public class DeleteUserRoleCommandHandler : IRequestHandler<DeleteUserRoleComman
             throw new ServiceExeption("دسترسی غیرمجاز اطلاعات");
         }
 
+        // Cover assignments made before the first-assignment marker was introduced.
+        var assignedUser=await UserRoleService.db.User.SingleOrDefaultAsync(u=>u.GUID==entity.UserGUID,cancellationToken);
+        if(assignedUser!=null&&assignedUser.ConvertID==HemoAdminPolicy.UserMarker(entity.OrgLocationGUID))
+            assignedUser.ConvertID=HemoAdminPolicy.AssignedUserMarker(entity.OrgLocationGUID);
         UserRoleService.Table.Remove(entity);
 
         await UserRoleService.SaveChangesAsync(cancellationToken);

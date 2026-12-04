@@ -68,6 +68,23 @@ public static class HemoAdminPolicy
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/InsuranceLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/SupplySourceLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/BankEquipmentLookup"));
+    // Metadata inspection does not confer permission to execute or modify the listed API.
+    public static IQueryable<MenuApi> InspectableLinks(IApplicationDbContext db,UserRoleInfo actor)
+    {
+        var delegable=DelegableApis(db);
+        return db.MenuApi.Where(x=>delegable.Any(a=>a.GUID==x.GUID)||
+            db.RoleAccess.Any(g=>g.RoleGUID==actor.RoleGuid&&g.MenuGUID==x.MenuGUID&&g.ApiGUID==x.ApiGUID));
+    }
+    public static IQueryable<Menu> InspectableMenus(IApplicationDbContext db,UserRoleInfo actor)
+    {
+        var links=InspectableLinks(db,actor);
+        return db.Menu.Where(m=>db.Menu.Any(a=>a.Path.StartsWith(m.Path)&&links.Any(l=>l.MenuGUID==a.GUID)));
+    }
+    public static IQueryable<Api> InspectableApis(IApplicationDbContext db,UserRoleInfo actor)
+    {
+        var links=InspectableLinks(db,actor);
+        return db.Api.Where(a=>links.Any(l=>l.ApiGUID==a.GUID));
+    }
     public static async Task RequireDelegable(IApplicationDbContext db,Guid menu,IEnumerable<Guid?>? ids,CancellationToken ct)
     {
         if(ids==null)throw new ForbiddenAccessException();

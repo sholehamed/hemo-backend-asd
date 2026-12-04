@@ -85,6 +85,16 @@ public static class HemoAdminPolicy
         var links=InspectableLinks(db,actor);
         return db.Api.Where(a=>links.Any(l=>l.ApiGUID==a.GUID));
     }
+    // The template's generic filter accepts entity-property paths, so limit these new
+    // metadata pages to the fields actually displayed by their existing DTOs.
+    public static void RequireInspectionFields<T,TDto>(PageFilter<T,TDto> request,params string[] fields)
+        where T:class where TDto:class
+    {
+        var allowed=fields.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        allowed.Add("created");
+        if(!allowed.Contains(request.SortBy)||request.Filters==null||request.Filters.Any(f=>!allowed.Contains(f.FilterBy)))
+            throw new ForbiddenAccessException();
+    }
     public static async Task RequireDelegable(IApplicationDbContext db,Guid menu,IEnumerable<Guid?>? ids,CancellationToken ct)
     {
         if(ids==null)throw new ForbiddenAccessException();

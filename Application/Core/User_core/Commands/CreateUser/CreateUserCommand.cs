@@ -33,6 +33,6 @@ public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, Guid>
             $"پروفایل شخصی {entity.FirstName} {entity.LastName}", 
             "", "", "", "", "", DateTime.Now.AddYears(100),
             true,request.Nationalcode,
-            cancellationToken)).UserGUID;
+            cancellationToken,allowDisabledShahkar:true)).UserGUID;
     }
 }

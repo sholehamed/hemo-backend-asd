@@ -387,7 +387,9 @@ public class UserService : BaseRepository<User>
         , CancellationToken cancellationToken,string FatherName="",bool? IsMan=null)
     {
 
-        bool ShahkarResult = await Shahkar.CheckMobile(Nationalcode, Mobile);
+        // Trusted provisioning can be configured to omit the external check.
+        // Password recovery still calls CheckMobile directly and cannot bypass verification.
+        bool ShahkarResult = !Shahkar.Enabled || await Shahkar.CheckMobile(Nationalcode, Mobile);
 
         if (ShahkarResult == false)
         {

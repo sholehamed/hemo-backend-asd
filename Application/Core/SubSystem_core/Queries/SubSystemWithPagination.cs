@@ -43,7 +43,10 @@ public class
         IQueryable<SubSystem> queryable = SubSystemService.Table;
         var actor=await roles.GetUserRoleInfo();
         if(await HemoAdminPolicy.IsAdmin(SubSystemService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"name","host","port","active");
             queryable=queryable.Where(s=>HemoAdminPolicy.InspectableApis(SubSystemService.db,actor).Any(a=>a.SubSystemGUID==s.GUID));
+        }
         return await request.ToPaging(queryable, SubSystemService.mapper);
     }
 }

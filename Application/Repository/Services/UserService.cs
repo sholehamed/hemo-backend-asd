@@ -384,12 +384,12 @@ public class UserService : BaseRepository<User>
         string LastName, string Email, string Mobile, Guid OrgLocationTypeGUID, string OrgLocationName,
         string OrgLocationAddress, string OrgLocationTell, string OrgLocationFax, string OrgLocationEmail,
         string OrgLocationUrl, DateTime ExpireDate, bool ValidateUserExist, string Nationalcode
-        , CancellationToken cancellationToken,string FatherName="",bool? IsMan=null)
+        , CancellationToken cancellationToken,string FatherName="",bool? IsMan=null,bool allowDisabledShahkar=false)
     {
 
         // Trusted provisioning can be configured to omit the external check.
         // Password recovery still calls CheckMobile directly and cannot bypass verification.
-        bool ShahkarResult = !Shahkar.Enabled || await Shahkar.CheckMobile(Nationalcode, Mobile);
+        bool ShahkarResult = await Shahkar.CheckForProvisioning(Nationalcode,Mobile,allowDisabledShahkar);
 
         if (ShahkarResult == false)
         {

@@ -191,7 +191,19 @@ public class HemoDemoSeedTests
             var assignment=Assert.Single(await HemoLoginContext.EligibleRoles(db,user.GUID,DateTime.Now).ToListAsync(ct));
             Assert.Equal(admin.GUID,assignment.RoleGUID);
             Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
-            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/hemo/master-data/")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            var iam=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/Identity/UserManagement/Role")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(HemoAdminIamSeed.Pages.Sum(p=>p.Apis.Length),iam.Count);
+            Assert.All(iam,x=>{Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);});
+            Assert.Equal(grants.Count+iam.Count,await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
+            var actor=new Application.Common.Models.UserRoleInfo{RoleGuid=admin.GUID,OrgLocationGUID=admin.OrgLocationGUID!.Value};
+            Assert.True(await Application.Core.MasterData_core.HemoAdminPolicy.IsAdmin(db,actor,ct));
+            Assert.False(await Application.Core.MasterData_core.HemoAdminPolicy.ManagedRoles(db,actor).AnyAsync(r=>r.Gkey<=2||r.GUID==admin.GUID,ct));
+            var delegation=await Application.Core.MasterData_core.HemoAdminPolicy.DelegableApis(db).FirstAsync(ct);
+            await Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,delegation.MenuGUID,new Guid?[]{delegation.ApiGUID},ct);
+            await Assert.ThrowsAsync<Application.Common.Exceptions.ForbiddenAccessException>(()=>Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,delegation.MenuGUID,new Guid?[]{null},ct));
+            await Assert.ThrowsAsync<Application.Common.Exceptions.ForbiddenAccessException>(()=>Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,iam[0].MenuGUID,new[]{iam[0].ApiGUID},ct));
+            Assert.DoesNotContain(iam,x=>x.Api!.DownstreamPathTemplate.StartsWith("/Identity/BloodBank/"));
             Assert.Equal(14,grants.Count);
             Assert.True(oldGrants.ToHashSet().SetEquals(grants.Select(x=>x.GUID)));
             Assert.All(grants,x=>{Assert.True(x.Menu.ShowInMenu);Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);Assert.StartsWith("/Identity/HemoMasterData/",x.Api!.DownstreamPathTemplate);});
@@ -202,7 +214,7 @@ public class HemoDemoSeedTests
             settings.Remove("HemoSeed:IncludeAdmin");settings.Remove("HemoSeed:Passwords:Admin");
             await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);db.ChangeTracker.Clear();
             Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
-            Assert.Equal(14,await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
+            Assert.Equal(14+HemoAdminIamSeed.Pages.Sum(p=>p.Apis.Length),await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
             Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
         }
         finally{await db.Database.EnsureDeletedAsync(ct);}

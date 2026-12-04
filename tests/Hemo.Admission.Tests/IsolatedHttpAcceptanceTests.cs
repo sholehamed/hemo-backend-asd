@@ -620,6 +620,18 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
             await Expect(await client.DeleteAsync(assignApi+"/"+assignmentId),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);
+                Assert.Equal(Application.Core.MasterData_core.HemoAdminPolicy.AssignedUserMarker(facility),u.ConvertID);
+                Assert.Empty(await Application.Core.User_core.Commands.UserLogin.HemoLoginContext.EligibleRoles(db,staff,DateTime.Now).ToListAsync());
+            }
+            var unassignedList=await Json(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(unassignedList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==staff);
+            var reassignment=(await Json(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.DeleteAsync(assignApi+"/"+reassignment),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
             var pending=(await Json(await client.PostAsJsonAsync(usersApi,new{username="r06.synthetic.pending",password=staffPassword,firstName="Synthetic",lastName="Pending"}),HttpStatusCode.Created)).GetGuid();
             await Expect(await client.DeleteAsync(usersApi+"/"+pending),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);

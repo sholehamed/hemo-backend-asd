@@ -1,5 +1,6 @@
 
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.MenuApi_core.Queries;
 
@@ -43,15 +44,20 @@ public class
     PaginatedList<MenuApiWithPaginationDTO>>
 {
     private MenuApiService MenuApiService;
-    public MenuApiWithPaginationQueryHandler(MenuApiService MenuApiService)
+    private readonly UserRoleService roles;
+    public MenuApiWithPaginationQueryHandler(MenuApiService MenuApiService,UserRoleService roles)
     {
         this.MenuApiService = MenuApiService;
+        this.roles=roles;
     }
 
     public async Task<PaginatedList<MenuApiWithPaginationDTO>> Handle(MenuApiWithPaginationQuery request,
         CancellationToken cancellationToken)
     {
         IQueryable<MenuApi> queryable = MenuApiService.Table;
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(MenuApiService.db,actor,cancellationToken))
+            queryable=HemoAdminPolicy.InspectableLinks(MenuApiService.db,actor);
         return await request.ToPaging( queryable,MenuApiService.mapper);
     }
 }

@@ -44,6 +44,8 @@ public class UserForgetPasswordCommandHandler : IRequestHandler<UserForgetPasswo
     {
         UserService.DetectBot(request.UserEnteredCaptchaCode, request.CaptchaId);
 
+        // Disabled delivery must not mutate mobile, create an OTP, or accept a stale OTP.
+        SmsService.EnsureEnabled();
         var username = request.Username?.Trim().ToLower();
         if (string.IsNullOrWhiteSpace(username))
             throw new ServiceExeption("اطلاعات وارد شده صحیح نمی باشد.");
@@ -73,6 +75,8 @@ public class UserForgetPasswordCommandHandler : IRequestHandler<UserForgetPasswo
             bool shahkarResult = false;
             if (Int64.Parse(user.Mobile) != long.Parse(request.Mobile))
             {
+                // Never bypass ownership verification in password recovery.
+                if(!Shahkar.Enabled)throw new ServiceExeption("تغییر شماره موبایل در بازیابی رمز بدون شاهکار مجاز نیست.");
                 shahkarResult = await Shahkar.CheckMobile(user.Nationalcode, request.Mobile);
             }
             else

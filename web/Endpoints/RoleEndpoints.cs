@@ -13,7 +13,7 @@ public class Role : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(RoleFindAll, "FindAll")
             .MapGet(RoleFindAllTree, "RoleFindAllTree")
             .MapPost(GetRoleWithPagination, "BindPaging")

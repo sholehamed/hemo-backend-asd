@@ -1,0 +1,8 @@
+# R05-03B — API بیمه، منبع تأمین، تجهیز
+پایه /Identity/HemoMasterData، تمام APIهای زیر POST و نیازمند مجوز صریح.
+- ReferenceCatalogList: kind (Insurance یا SupplySource),search?,active?,pageNumber,pageSize → صفحه guid,name,active,version. ReferenceCatalogCreate: kind,name → GUID. ReferenceCatalogEdit: kind,guid,name,active,version → 204؛ یکتایی مرکز، نسخه، غیرفعال‌سازی بدون حذف.
+- InsuranceLookup: search?,pageNumber,pageSize → صفحه guid,name فعال مرکز. AdmissionCapabilities.insuranceLookup؛ پذیرش POST/PUT insuranceGuid اختیاری، خروجی insuranceGuid. در انتخاب جدید متن از سرور؛ همان شناسه/متن تاریخی محفوظ؛ تغییر متن بدون شناسه پیوند را پاک می‌کند.
+- SupplySourceLookup: همان شکل lookup؛ علاوه بر grant نیازمند Bank Receive. ReceiveUnit.supplySourceGuid اختیاری. 
+- BankEquipmentLookup: purpose (Receive یا Temperature),search?,pageNumber,pageSize → صفحه guid,code,name,category,status,operational. علاوه بر grant نیازمند همان عمل بانک. Receive فقط Operational و بدون موعد سرویس گذشته؛ Temperature تجهیزات ثبت‌شده حتی Hold/Archived را برای ثبت شواهد نشان می‌دهد، نه اجازه استفاده بالینی.
+- BankCapabilities: supplySourceLookup,receiveEquipmentLookup,temperatureEquipmentLookup. ReceiveUnit و TemperatureInput: equipmentGuid اختیاری، UnitRow و TemperatureView آن را برمی‌گردانند. Resolve سمت سرور و check interlock در تراکنش دریافت. دمای نامطلوب همان مسیر قرنطینه قبلی را طی می‌کند؛ کد تجهیز کماکان مبنای interlock و جستجو. ثبت دما از صفحه کیفیت شناسه تجهیز را ثبت می‌کند. کد دستی legacy بدون GUID و بدون backfill باقی می‌ماند.
+- Provision/Seed/UI/HTTP مرورگر جدید در R05-03C. این مرحله تأیید بالینی، اعتبار بیمه یا تأمین‌کننده و مدیریت خرید/رسید مستقل نیست.

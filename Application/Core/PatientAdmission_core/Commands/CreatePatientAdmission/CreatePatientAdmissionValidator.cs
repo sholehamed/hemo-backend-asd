@@ -14,7 +14,7 @@ public class CreatePatientAdmissionValidator : AbstractValidator<CreatePatientAd
         RuleFor(x=>x.Gender).Must(x=>new[]{"Female","Male","Unknown"}.Contains(x));
         RuleFor(x=>x.HisNumber).NotEmpty().MaximumLength(64); RuleFor(x=>x.Ward).MaximumLength(100);RuleFor(x=>x.Ward).NotEmpty().When(x=>!x.BedGuid.HasValue); RuleFor(x=>x.BedNumber).MaximumLength(64);RuleFor(x=>x.BedNumber).NotEmpty().When(x=>!x.BedGuid.HasValue);RuleFor(x=>x.BedGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty); RuleFor(x=>x.Physician).MaximumLength(100); RuleFor(x=>x.Physician).NotEmpty().When(x=>!x.PhysicianUserGuid.HasValue); RuleFor(x=>x.PhysicianUserGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);
         RuleFor(x=>x.AdmissionType).Must(x=>new[]{"Inpatient","Emergency","Outpatient"}.Contains(x));
-        RuleFor(x=>x.Diagnosis).MaximumLength(500); RuleFor(x=>x.Insurance).MaximumLength(100);
+        RuleFor(x=>x.Diagnosis).MaximumLength(500); RuleFor(x=>x.Insurance).MaximumLength(100);RuleFor(x=>x.InsuranceGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);
         RuleFor(x=>x.BloodGroup).Must(x=>string.IsNullOrEmpty(x)||new[]{"A+","A-","B+","B-","AB+","AB-","O+","O-"}.Contains(x));
         RuleFor(x=>x.TransfusionHistory).Must(x=>new[]{"Unknown","None","Previous","Reaction"}.Contains(x));
         RuleFor(x=>x.Notes).MaximumLength(2000);

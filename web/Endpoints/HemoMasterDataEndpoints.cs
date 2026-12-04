@@ -29,7 +29,19 @@ public class HemoMasterData:EndpointGroupBase
         group.MapPost("CareLocationCreate",CareCreate).WithName("HEMO.MasterData.CareLocationCreate");
         group.MapPost("CareLocationEdit",CareEdit).WithName("HEMO.MasterData.CareLocationEdit");
         group.MapPost("CareBedLookup",CareLookup).WithName("HEMO.MasterData.CareBedLookup");
+        group.MapPost("ReferenceCatalogList",ReferenceCatalogList).WithName("HEMO.MasterData.ReferenceCatalogList");
+        group.MapPost("ReferenceCatalogCreate",ReferenceCatalogCreate).WithName("HEMO.MasterData.ReferenceCatalogCreate");
+        group.MapPost("ReferenceCatalogEdit",ReferenceCatalogEdit).WithName("HEMO.MasterData.ReferenceCatalogEdit");
+        group.MapPost("InsuranceLookup",InsuranceLookup).WithName("HEMO.MasterData.InsuranceLookup");
+        group.MapPost("SupplySourceLookup",SupplySourceLookup).WithName("HEMO.MasterData.SupplySourceLookup");
+        group.MapPost("BankEquipmentLookup",BankEquipmentLookup).WithName("HEMO.MasterData.BankEquipmentLookup");
     }
+    public async Task<Ok<PaginatedList<ReferenceCatalogRow>>> ReferenceCatalogList(ISender sender,ReferenceCatalogListQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
+    public async Task<Ok<Guid>> ReferenceCatalogCreate(ISender sender,ReferenceCatalogCreateCommand input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
+    public async Task<NoContent> ReferenceCatalogEdit(ISender sender,ReferenceCatalogEditCommand input,CancellationToken ct){await sender.Send(input,ct);return TypedResults.NoContent();}
+    public async Task<Ok<PaginatedList<ReferenceChoice>>> InsuranceLookup(ISender sender,InsuranceLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
+    public async Task<Ok<PaginatedList<ReferenceChoice>>> SupplySourceLookup(ISender sender,SupplySourceLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
+    public async Task<Ok<PaginatedList<EquipmentChoice>>> BankEquipmentLookup(ISender sender,BankEquipmentLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<PaginatedList<CareLocationRow>>> CareList(ISender sender,CareLocationListQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
     public async Task<Ok<PaginatedList<CareBedChoice>>> CareLookup(ISender sender,CareBedLookupQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
     public async Task<Ok<Guid>> CareCreate(ISender sender,CareLocationCreateCommand command,CancellationToken ct)=>TypedResults.Ok(await sender.Send(command,ct));

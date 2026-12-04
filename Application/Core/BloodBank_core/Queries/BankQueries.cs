@@ -1,3 +1,4 @@
+using Application.Core.MasterData_core;
 using System.Linq.Expressions;
 using Application.Common.Exceptions;
 using Application.Common.Models;
@@ -16,8 +17,8 @@ public class BankQueryHandler(BankBloodUnitService units,UserRoleService roles,A
 {
     private IApplicationDbContext Db=>units.db;
     private IQueryable<BankBloodUnit> Scope(UserRoleInfo u)=>units.Table.AsNoTracking().Where(x=>x.OrgLocationGUID==u.OrgLocationGUID);
-    private Expression<Func<BankBloodUnit,UnitRow>> Row(DateTime now)=>x=>new UnitRow(x.GUID,x.UnitCode,x.ProductCode,x.BloodGroup,x.BatchNumber,x.SupplySource,x.EquipmentCode,x.ReceivedAt,x.ExpiresAt,x.Status,x.ExpiresAt<=now,x.BloodRequestGUID,x.ThawStartedAt,x.ThawCompletedAt,x.Version,(x.Status==BankRules.Available||x.Status==BankRules.Reserved||x.Status==BankRules.Thawing||x.Status==BankRules.Ready||x.Status==BankRules.ReceivedHold||x.Status==BankRules.Quarantined)&&Db.HemoEquipment.Any(e=>e.OrgLocationGUID==x.OrgLocationGUID&&e.Code==x.EquipmentCode&&(e.Status!="Operational"||e.CalibrationDueAt<=now||e.MaintenanceDueAt<=now)));
-    private static Expression<Func<BankTemperatureLog,TemperatureView>> Temp()=>t=>new TemperatureView(t.GUID,t.EquipmentCode,t.MeasuredAt,t.RecordedAt,t.Temperature,t.Assessment,t.Notes,t.ActorUserGUID);
+    private Expression<Func<BankBloodUnit,UnitRow>> Row(DateTime now)=>x=>new UnitRow(x.GUID,x.UnitCode,x.ProductCode,x.BloodGroup,x.BatchNumber,x.SupplySource,x.EquipmentCode,x.ReceivedAt,x.ExpiresAt,x.Status,x.ExpiresAt<=now,x.BloodRequestGUID,x.ThawStartedAt,x.ThawCompletedAt,x.Version,(x.Status==BankRules.Available||x.Status==BankRules.Reserved||x.Status==BankRules.Thawing||x.Status==BankRules.Ready||x.Status==BankRules.ReceivedHold||x.Status==BankRules.Quarantined)&&Db.HemoEquipment.Any(e=>e.OrgLocationGUID==x.OrgLocationGUID&&e.Code==x.EquipmentCode&&(e.Status!="Operational"||e.CalibrationDueAt<=now||e.MaintenanceDueAt<=now)),x.SupplySourceGUID,x.EquipmentGUID);
+    private static Expression<Func<BankTemperatureLog,TemperatureView>> Temp()=>t=>new TemperatureView(t.GUID,t.EquipmentCode,t.MeasuredAt,t.RecordedAt,t.Temperature,t.Assessment,t.Notes,t.ActorUserGUID,t.EquipmentGUID);
     public async Task<PaginatedList<UnitRow>> Handle(BankInventoryQuery f,CancellationToken ct)
     {
         var u=await BankAccess.Require(roles,auth,"post","/Inventory",ct);var q=Scope(u);var now=DateTime.UtcNow;
@@ -68,7 +69,10 @@ public class BankQueryHandler(BankBloodUnitService units,UserRoleService roles,A
     {
         var u=await AdmissionScope.GetAssignmentAsync(roles,auth,ct);
         Task<bool> Can(string p,string method="post")=>BankAccess.Can(roles,u,method,"/"+p,ct);
-        return new(await Can("Inventory"),await Can("Unit/{guid}","get"),await Can("Stats"),await Can("TemperatureHistory"),await Can("Receive"),await Can("Inspect"),await Can("Test"),await Can("Reserve"),await Can("Thaw"),await Can("Ready"),await Can("Hold"),await Can("Unreserve"),await Can("Discard"),await Can("Temperature"),await Can("ReturnRequest"),await Can("LabHistory"));
+        return new(await Can("Inventory"),await Can("Unit/{guid}","get"),await Can("Stats"),await Can("TemperatureHistory"),await Can("Receive"),await Can("Inspect"),await Can("Test"),await Can("Reserve"),await Can("Thaw"),await Can("Ready"),await Can("Hold"),await Can("Unreserve"),await Can("Discard"),await Can("Temperature"),await Can("ReturnRequest"),await Can("LabHistory"),
+            await Can("Receive")&&await MasterDataAccess.Can(roles,u,"post","/SupplySourceLookup",ct),
+            await Can("Receive")&&await MasterDataAccess.Can(roles,u,"post","/BankEquipmentLookup",ct),
+            await Can("Temperature")&&await MasterDataAccess.Can(roles,u,"post","/BankEquipmentLookup",ct));
     }
     public async Task<BankStats> Handle(BankStatsQuery f,CancellationToken ct)
     {

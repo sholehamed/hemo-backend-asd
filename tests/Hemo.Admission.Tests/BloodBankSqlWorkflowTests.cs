@@ -1,3 +1,4 @@
+using Application.Core.MasterData_core;
 using System.Security.Claims;
 using Application.Common.Exceptions;
 using Application.Common.Utility.Security;
@@ -166,12 +167,45 @@ public class BloodBankSqlWorkflowTests
             await bank.Handle(new BankReturnRequestCommand(new(guid,requestVersion,"Fixture correction")),ct);
             Actor("hemo.nurse");d=await query.Handle(new BloodRequestDetailQuery(guid),ct);Assert.Equal("Returned",d.Request.Status);Assert.Equal("BankReturn",d.History.Last().Action);
             Actor("hemo.bloodbank");Assert.Empty((await query.Handle(new BloodRequestBankQueueQuery(),ct)).Data);
+            // Explicit optional references: legacy codes remain the interlock/temperature grouping key.
             var bankRole=users.Single(x=>x.User.Username=="hemo.bloodbank");
+            var catalogs=new ReferenceCatalogHandler(roles,auth);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>catalogs.Handle(new SupplySourceLookupQuery(),ct));
+            var sub=await db.SubSystem.SingleAsync(x=>x.Active&&db.Api.Any(a=>a.SubSystemGUID==x.GUID&&a.DownstreamPathTemplate=="/Identity/BloodBank/Receive"),ct);
+            var bankMenu=await db.Menu.SingleAsync(x=>x.routerLink=="/hemo/bank",ct);
+            foreach(var suffix in new[]{"SupplySourceLookup","BankEquipmentLookup"}){
+                var path="/Identity/HemoMasterData/"+suffix;
+                var e=new Api{SubSystemGUID=sub.GUID,APITypeName="post",DownstreamPathTemplate=path,UpstreamPathTemplate=path,Active=true,Title=suffix};
+                db.Api.Add(e);db.RoleAccess.Add(new RoleAccess{RoleGUID=bankRole.RoleGUID,MenuGUID=bankMenu.GUID,ApiGUID=e.GUID});
+            }
+            var source=new HemoSupplySource{OrgLocationGUID=bankRole.OrgLocationGUID,Name="Synthetic supplier"};
+            var equipment=new HemoEquipment{OrgLocationGUID=bankRole.OrgLocationGUID,Code="FIX-REGISTERED",Name="Synthetic equipment",Category="Refrigerator",BrandModel="Fixture",Ward="Fixture",Status="Operational"};
+            db.AddRange(source,equipment);await db.SaveChangesAsync(ct);db.ChangeTracker.Clear();
+            Assert.True((await bq.Handle(new BankCapabilitiesQuery(),ct)).ReceiveEquipmentLookup);
+            Assert.Equal(source.GUID,Assert.Single((await catalogs.Handle(new SupplySourceLookupQuery(),ct)).Data).Guid);
+            Assert.Equal(equipment.GUID,Assert.Single((await catalogs.Handle(new BankEquipmentLookupQuery("Receive"),ct)).Data).Guid);
+            var linkedUnit=await bank.Handle(new ReceiveBankUnitCommand(receive with{UnitCode="FIX-LINKED",SupplySource="Untrusted",EquipmentCode="WRONG-CODE",SupplySourceGuid=source.GUID,EquipmentGuid=equipment.GUID}),ct);
+            var linkedRow=(await Get(linkedUnit)).Unit;
+            Assert.Equal(source.GUID,linkedRow.SupplySourceGuid);Assert.Equal("Synthetic supplier",linkedRow.SupplySource);
+            Assert.Equal(equipment.GUID,linkedRow.EquipmentGuid);Assert.Equal("FIX-REGISTERED",linkedRow.EquipmentCode);
+            Assert.Null((await Get(unit)).Unit.EquipmentGuid);
+            var logged=await bank.Handle(new RecordBankTemperatureCommand(new("WRONG-CODE",DateTimeOffset.UtcNow,9m,"Concern","Fixture concern",equipment.GUID)),ct);
+            var tempRow=Assert.Single((await bq.Handle(new BankTemperatureQuery(Equipment:"FIX-REGISTERED"),ct)).Data);
+            Assert.Equal(logged,tempRow.Guid);Assert.Equal(equipment.GUID,tempRow.EquipmentGuid);
+            Assert.Equal("Quarantined",(await Get(linkedUnit)).Unit.Status);
+            Assert.Empty((await catalogs.Handle(new BankEquipmentLookupQuery("Receive"),ct)).Data);
+            Assert.False(Assert.Single((await catalogs.Handle(new BankEquipmentLookupQuery("Temperature"),ct)).Data).Operational);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>bank.Handle(new ReceiveBankUnitCommand(receive with{UnitCode="FIX-BLOCKED",EquipmentGuid=equipment.GUID}),ct));
+            await bank.Handle(new RecordBankTemperatureCommand(new("WRONG-CODE",DateTimeOffset.UtcNow,9m,"Concern","Second concern",equipment.GUID)),ct);
             var other=new OrgLocation{Name="Other fixture bank"};db.OrgLocation.Add(other);await db.SaveChangesAsync(ct);
             var assignment=new UserRole{UserGUID=bankRole.UserGUID,RoleGUID=bankRole.RoleGUID,OrgLocationGUID=other.GUID,ExpireDate=DateTime.Now.AddDays(1)};
             db.UserRole.Add(assignment);await db.SaveChangesAsync(ct);db.ChangeTracker.Clear();
             http.User=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("Id",bankRole.UserGUID.ToString()),new Claim("UserRoles",assignment.Gkey.ToString())},"Fixture"));http.Request.Headers["UserRole"]=assignment.Gkey.ToString();
             Assert.Empty((await bq.Handle(new BankInventoryQuery(),ct)).Data);
+            Assert.Empty((await catalogs.Handle(new SupplySourceLookupQuery(),ct)).Data);
+            Assert.Empty((await catalogs.Handle(new BankEquipmentLookupQuery("Temperature"),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>bank.Handle(new ReceiveBankUnitCommand(receive with{UnitCode="FIX-CROSS-SOURCE",SupplySourceGuid=source.GUID}),ct));
+            await Assert.ThrowsAsync<ServiceExeption>(()=>bank.Handle(new RecordBankTemperatureCommand(new("WRONG-CODE",DateTimeOffset.UtcNow,9m,"Concern","Cross center",equipment.GUID)),ct));
             Assert.Empty((await bq.Handle(new BankLabHistoryQuery(),ct)).Data);
             await Assert.ThrowsAsync<ServiceExeption>(()=>bq.Handle(new BankUnitQuery(unit),ct));
         }

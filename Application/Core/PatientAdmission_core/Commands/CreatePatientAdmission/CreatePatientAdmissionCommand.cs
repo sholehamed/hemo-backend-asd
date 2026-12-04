@@ -23,6 +23,7 @@ public record CreatePatientAdmissionCommand : IRequest<Guid>
     public string AdmissionType { get; init; } = "Inpatient";
     public string? Diagnosis { get; init; }
     public string? Insurance { get; init; }
+    public Guid? InsuranceGuid { get; init; }
     public string? BloodGroup { get; init; }
     public string TransfusionHistory { get; init; } = "Unknown";
     public bool Allergy { get; init; }
@@ -50,6 +51,12 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
             if(!await MasterDataAccess.Can(roles,scope,"post","/CareBedLookup",ct))throw new ForbiddenAccessException();
             bed=await CareLocationDirectory.Resolve(roles.db,scope.OrgLocationGUID,r.BedGuid.Value,ct);
         }
+        var insurance=r.Insurance;
+        if(r.InsuranceGuid.HasValue)
+        {
+            if(!await MasterDataAccess.Can(roles,scope,"post","/InsuranceLookup",ct))throw new ForbiddenAccessException();
+            insurance=await ReferenceDirectory.Insurance(roles.db,scope.OrgLocationGUID,r.InsuranceGuid.Value,ct);
+        }
         var patient = await patients.Table.SingleOrDefaultAsync(x=>x.OrgLocationGUID==scope.OrgLocationGUID && x.IdentificationType==r.IdentificationType && x.IdentificationNumber==identity,ct);
         var firstName = string.IsNullOrWhiteSpace(r.FirstName) ? "مجهول" : r.FirstName.Trim();
         var lastName = string.IsNullOrWhiteSpace(r.LastName) ? "الهویه" : r.LastName.Trim();
@@ -60,7 +67,7 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
         }
         else if(patient.FirstName!=firstName || patient.LastName!=lastName || patient.BirthDate?.Date!=r.BirthDate?.Date)
             throw new ServiceExeption("مشخصات با پرونده موجود یکسان نیست؛ ابتدا پرونده را بررسی کنید.");
-        var a = new PatientAdmission { PatientGUID=patient.GUID, OrgLocationGUID=scope.OrgLocationGUID, HISNumber=number, Ward=bed?.Ward??r.Ward.Trim(), BedNumber=bed?.BedNumber??r.BedNumber.Trim(), BedGUID=bed?.BedGuid, RoomName=bed?.RoomName, Physician=physician, PhysicianUserGUID=r.PhysicianUserGuid, AdmissionType=r.AdmissionType, Diagnosis=r.Diagnosis, Insurance=r.Insurance, BloodGroup=string.IsNullOrWhiteSpace(r.BloodGroup)?null:r.BloodGroup, TransfusionHistory=r.TransfusionHistory, Allergy=r.Allergy, Leukoreduced=r.Leukoreduced, Irradiated=r.Irradiated, Alloantibody=r.Alloantibody, Notes=r.Notes, AdmittedAt=DateTime.UtcNow, WristbandCode="HEMO-"+Guid.NewGuid().ToString("N").ToUpperInvariant() };
+        var a = new PatientAdmission { PatientGUID=patient.GUID, OrgLocationGUID=scope.OrgLocationGUID, HISNumber=number, Ward=bed?.Ward??r.Ward.Trim(), BedNumber=bed?.BedNumber??r.BedNumber.Trim(), BedGUID=bed?.BedGuid, RoomName=bed?.RoomName, Physician=physician, PhysicianUserGUID=r.PhysicianUserGuid, AdmissionType=r.AdmissionType, Diagnosis=r.Diagnosis, Insurance=insurance,InsuranceGUID=r.InsuranceGuid, BloodGroup=string.IsNullOrWhiteSpace(r.BloodGroup)?null:r.BloodGroup, TransfusionHistory=r.TransfusionHistory, Allergy=r.Allergy, Leukoreduced=r.Leukoreduced, Irradiated=r.Irradiated, Alloantibody=r.Alloantibody, Notes=r.Notes, AdmittedAt=DateTime.UtcNow, WristbandCode="HEMO-"+Guid.NewGuid().ToString("N").ToUpperInvariant() };
         admissions.Table.Add(a);
         AdmissionLocationSnapshot.Record(admissions.db,a,scope,null);
         try { await admissions.SaveChangesAsync(ct); }

@@ -127,7 +127,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
         Assert.Equal(names.Length,names.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(148,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
+        Assert.Equal(154,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
         Assert.Equal(endpoints.Length,endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         if(browserEnabled)
         {

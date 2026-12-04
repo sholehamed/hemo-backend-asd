@@ -251,6 +251,38 @@ public class AdmissionWorkflowTests
             http.Request.Headers["UserRole"]="910003";
             await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareBedLookupQuery(),ct));
             await Assert.ThrowsAsync<ForbiddenAccessException>(()=>care.Handle(new CareLocationCreateCommand("Ward","Denied"),ct));
+            var catalogs=new ReferenceCatalogHandler(roles,auth);
+            await Assert.ThrowsAsync<ForbiddenAccessException>(()=>catalogs.Handle(new InsuranceLookupQuery(),ct));
+            http.Request.Headers["UserRole"]="910001";
+            var refPaths=new[]{"ReferenceCatalogList","ReferenceCatalogCreate","ReferenceCatalogEdit","InsuranceLookup"};
+            for(var k=0;k<refPaths.Length;k++){
+                var path="/Identity/HemoMasterData/"+refPaths[k];
+                var endpoint=new Api{SubSystemGUID=subsystem.GUID,APITypeName="POST",DownstreamPathTemplate=path,UpstreamPathTemplate=path,Active=true,Title="Reference fixture "+k};
+                db.Api.Add(endpoint);db.RoleAccess.Add(new RoleAccess{RoleGUID=admin.GUID,MenuGUID=menu.GUID,ApiGUID=endpoint.GUID,Gkey=940001+k,Path="/"+(940001+k)+"/",Level=1});
+            }
+            await db.SaveChangesAsync(ct);
+            var insurance=await catalogs.Handle(new ReferenceCatalogCreateCommand("Insurance","Fixture insurance"),ct);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>catalogs.Handle(new ReferenceCatalogCreateCommand("Insurance"," Fixture insurance "),ct));
+            await catalogs.Handle(new ReferenceCatalogCreateCommand("SupplySource","Fixture insurance"),ct);
+            Assert.Equal(insurance,Assert.Single((await catalogs.Handle(new InsuranceLookupQuery(),ct)).Data).Guid);
+            Assert.Equal(1,(await catalogs.Handle(new ReferenceCatalogListQuery("Insurance",Search:"Fixture",PageSize:1),ct)).TotalCount);
+            var insured=await create.Handle(command with{HisNumber="FIX-INS",Insurance="Untrusted",InsuranceGuid=insurance},ct);
+            var insuranceView=await query.Handle(new PatientAdmissionFindByIdQuery(insured),ct);
+            Assert.Equal(insurance,insuranceView.InsuranceGuid);Assert.Equal("Fixture insurance",insuranceView.Insurance);
+            http.Request.Headers["UserRole"]="910002";
+            Assert.Empty((await catalogs.Handle(new InsuranceLookupQuery(),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-INS-CROSS",InsuranceGuid=insurance},ct));
+            http.Request.Headers["UserRole"]="910001";
+            var insuranceRow=Assert.Single((await catalogs.Handle(new ReferenceCatalogListQuery("Insurance"),ct)).Data);
+            await catalogs.Handle(new ReferenceCatalogEditCommand("Insurance",insurance,"Renamed fixture insurance",false,insuranceRow.Version),ct);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>catalogs.Handle(new ReferenceCatalogEditCommand("Insurance",insurance,"Stale",true,insuranceRow.Version),ct));
+            Assert.Empty((await catalogs.Handle(new InsuranceLookupQuery(),ct)).Data);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command with{HisNumber="FIX-INS-INACTIVE",InsuranceGuid=insurance},ct));
+            await update.Handle(new UpdateAdmissionCommand(insured,insuranceView.Ward,insuranceView.BedNumber,insuranceView.Physician,null,insuranceView.Insurance,"unchanged",insuranceView.Version),ct);
+            var sameInsurance=await query.Handle(new PatientAdmissionFindByIdQuery(insured),ct);
+            Assert.Equal(insurance,sameInsurance.InsuranceGuid);Assert.Equal("Fixture insurance",sameInsurance.Insurance);
+            await update.Handle(new UpdateAdmissionCommand(insured,sameInsurance.Ward,sameInsurance.BedNumber,sameInsurance.Physician,null,"Manual insurance",null,sameInsurance.Version),ct);
+            Assert.Null((await query.Handle(new PatientAdmissionFindByIdQuery(insured),ct)).InsuranceGuid);
         }
         finally {await db.Database.EnsureDeletedAsync(ct);}
     }

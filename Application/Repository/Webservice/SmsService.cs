@@ -1,11 +1,19 @@
 ﻿using System.Text;
 using Application.Common.Exceptions;
+using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
 
 namespace Application.Repository.Webservice;
 
 public class SmsService
 {
+    private readonly IConfiguration? configuration;
+    public SmsService(IConfiguration? configuration=null) => this.configuration=configuration;
+    public bool Enabled => configuration?.GetValue<bool>("ExternalServices:Sms:Enabled",true) ?? true;
+    public void EnsureEnabled()
+    {
+        if(!Enabled)throw new ServiceExeption("ارسال رمز یکبار مصرف غیرفعال است. از مسیر مجاز مدیریت حساب اقدام کنید.");
+    }
     // public async Task<bool> SendSms(string Message, string mobile)
     // {
     //     try
@@ -58,6 +66,7 @@ public class SmsService
     
     public async Task<string> SendOtpMessageAsync(long phoneNumber, long otp)
     {
+        EnsureEnabled();
         var url = "https://safir.bale.ai/api/v3/send_message";
 
         var json = $@"
@@ -75,7 +84,7 @@ public class SmsService
         request.Headers.Add("api-access-key", "E9s3033wekDg9Lv6");
         request.Content = new StringContent(json, Encoding.UTF8, "application/json");
 
-        using (HttpClient _httpClient = new HttpClient())
+        using (HttpClient _httpClient = new HttpClient { Timeout=TimeSpan.FromSeconds(15) })
         {
             var response = await _httpClient.SendAsync(request);
             response.EnsureSuccessStatusCode();

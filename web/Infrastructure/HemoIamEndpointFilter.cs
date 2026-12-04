@@ -46,6 +46,23 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
             if(context.Arguments.Any(x=>x is UpdateRoleAccessCommand or RoleAccessUpdateAccessFromOrglocationCommand)||
                normalized=="/identity/roleaccess/findall"||normalized=="/identity/roleaccess/{guid}"&&method=="get"||
                normalized=="/identity/role/findall")return Results.Forbid();
+            if(context.Arguments.OfType<RoleAccessCopyRoleAccessCommand>().FirstOrDefault() is {} copy)
+            {
+                if(await HemoAdminPolicy.ManagedRoles(roles.db,actor).CountAsync(r=>r.GUID==copy.SrcRoleGUID||r.GUID==copy.DestRoleGUID,ct)!=2)
+                    return Results.Forbid();
+                var grants=await roles.db.RoleAccess.Where(x=>x.RoleGUID==copy.DestRoleGUID).Select(x=>new{x.MenuGUID,x.ApiGUID}).ToListAsync(ct);
+                foreach(var group in grants.GroupBy(x=>x.MenuGUID))
+                    await HemoAdminPolicy.RequireDelegable(roles.db,group.Key,group.Select(x=>x.ApiGUID),ct);
+            }
+            if(normalized=="/identity/roleaccess/{guid}"&&method=="delete")
+            {
+                var id=context.Arguments.OfType<Guid>().SingleOrDefault();
+                var grant=await roles.db.RoleAccess.SingleOrDefaultAsync(x=>x.GUID==id,ct);
+                if(grant==null||!await HemoAdminPolicy.ManagedRoles(roles.db,actor).AnyAsync(r=>r.GUID==grant.RoleGUID,ct)||
+                   await roles.db.RoleAccess.AnyAsync(x=>x.GUID!=id&&x.Path.StartsWith(grant.Path),ct))
+                    return Results.Forbid();
+                await HemoAdminPolicy.RequireDelegable(roles.db,grant.MenuGUID,new[]{grant.ApiGUID},ct);
+            }
         }
         return await next(context);
     }

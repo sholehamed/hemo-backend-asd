@@ -17,6 +17,7 @@ public static class HemoMasterDataDemoSeed
     public const string BankReferenceLookupPath="/hemo/master-data/bank-reference-lookup";
     private const string Prefix="HEMO-DEMO-ST02:",Marker="HEMO-R05-MASTER:";
     public static readonly HemoDemoSeed.Account Manager=new("MasterDataManager","hemo.masterdata.manager","HEMO | مدیر اطلاعات پایه","مدیر اطلاعات پایه",[]);
+    public static readonly HemoDemoSeed.Account Admin=new("Admin","hemo.admin","Admin","مدیر سامانه",[]);
     public static readonly (string Key,string Method,string Path)[] Endpoints=[
         ("capabilities","get","/Identity/HemoMasterData/Capabilities"),
         ("list","post","/Identity/HemoMasterData/PhysicianList"),
@@ -40,7 +41,7 @@ public static class HemoMasterDataDemoSeed
         ("supply-lookup","post","/Identity/HemoMasterData/SupplySourceLookup"),
         ("equipment-lookup","post","/Identity/HemoMasterData/BankEquipmentLookup")
     ];
-    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct,bool includeCareLocations=false,bool includeReferences=false,bool includeBank=false)
+    internal static async Task ApplyAsync(ApplicationDbContext db,Guid org,Guid subsystem,CancellationToken ct,bool includeCareLocations=false,bool includeReferences=false,bool includeBank=false,bool includeAdmin=false)
     {
         var root=await db.Menu.SingleOrDefaultAsync(m=>m.routerLink=="/Hemo",ct);
         if(root==null)
@@ -77,11 +78,28 @@ public static class HemoMasterDataDemoSeed
                 throw new InvalidOperationException("Master data API has incompatible metadata: "+e.Path);
             apiIds[e.Key]=api.GUID;
         }
-        var manager=await db.Role.SingleAsync(x=>x.ConvertID==Prefix+Manager.Key&&x.OrgLocationGUID==org,ct);
+        var ownerKey=includeAdmin?Admin.Key:Manager.Key;
+        var manager=await db.Role.SingleAsync(x=>x.ConvertID==Prefix+ownerKey&&x.OrgLocationGUID==org,ct);
+        if(manager.Gkey<=2)throw new InvalidOperationException("HEMO master data owner cannot be a reserved role.");
+        var legacy=includeAdmin?await db.Role.SingleOrDefaultAsync(x=>x.ConvertID==Prefix+Manager.Key&&x.OrgLocationGUID==org,ct):null;
         var admissionRoles=await db.Role.Where(x=>x.OrgLocationGUID==org&&(x.ConvertID==Prefix+"Admission"||x.ConvertID==Prefix+"Supervisor")).Select(x=>x.GUID).ToListAsync(ct);
         async Task Map(Menu m,IEnumerable<Guid> allowed,IEnumerable<Guid> roleIds)
         {
             var ids=allowed.ToArray();var roles=roleIds.ToArray();
+            // Transfer only the original seed-owned management grants, not clinical lookup or custom/delegated grants.
+            if(legacy!=null&&m.ShowInMenu&&roles.Length==1&&roles[0]==manager.GUID)
+            {
+                var old=await db.RoleAccess.Where(x=>x.MenuGUID==m.GUID&&x.RoleGUID==legacy.GUID).ToListAsync(ct);
+                foreach(var grant in old)
+                {
+                    if(!grant.ApiGUID.HasValue||!ids.Contains(grant.ApiGUID.Value)||grant.PRoleAccessGUID.HasValue||grant.OrglocationPackageGUID.HasValue||
+                       await db.RoleAccess.AnyAsync(x=>x.PRoleAccessGUID==grant.GUID,ct)||
+                       await db.RoleAccess.AnyAsync(x=>x.RoleGUID==manager.GUID&&x.MenuGUID==m.GUID&&x.ApiGUID==grant.ApiGUID,ct))
+                        throw new InvalidOperationException("Existing master data access needs manual review before transfer.");
+                    grant.RoleGUID=manager.GUID;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
             if(await db.MenuApi.AnyAsync(x=>x.MenuGUID==m.GUID&&!ids.Contains(x.ApiGUID),ct)||
                await db.RoleAccess.AnyAsync(x=>x.MenuGUID==m.GUID&&(!x.ApiGUID.HasValue||!ids.Contains(x.ApiGUID.Value)||!roles.Contains(x.RoleGUID)),ct))
                 throw new InvalidOperationException("Unexpected grant on demo master data menu.");

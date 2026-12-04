@@ -79,14 +79,14 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         if(hemoAdmin)
         {
             // Shared configuration is inspectable, not mutable, by a facility administrator.
-            var group=normalized.Split('/')[2];
-            if(new[]{"menu","menuapi","api","subsystem","orglocationtype"}.Contains(group))
+            var endpointGroup=normalized.Split('/')[2];
+            if(new[]{"menu","menuapi","api","subsystem","orglocationtype"}.Contains(endpointGroup))
             {
                 var allowed=method=="post"&&normalized.EndsWith("/bindpaging")||
                     method=="get"&&(normalized=="/identity/menu/menubindtreemenu"||normalized=="/identity/menuapi/bindbymenu/{menuguid}");
                 if(!allowed)return Results.Forbid();
             }
-            if(group=="orglocation"&&!(method=="post"&&(normalized.EndsWith("/bindpaging")||normalized.EndsWith("/simplebindpaging"))||
+            if(endpointGroup=="orglocation"&&!(method=="post"&&(normalized.EndsWith("/bindpaging")||normalized.EndsWith("/simplebindpaging"))||
                method=="get"&&normalized=="/identity/orglocation/{guid}"||method=="put"&&normalized=="/identity/orglocation"))
                 return Results.Forbid();
             // These legacy operations are not used by the scoped role editor.

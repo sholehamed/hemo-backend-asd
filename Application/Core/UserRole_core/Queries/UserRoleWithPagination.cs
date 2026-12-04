@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 using System;
 
 namespace Application.Core.UserRole_core.Queries;
@@ -49,6 +50,11 @@ public class
             //a.Role.Path != userRoleInfo.RolePath && 
             a.UserGUID == request.UserID
             );
+        if(await HemoAdminPolicy.IsAdmin(UserRoleService.db,userRoleInfo,cancellationToken))
+        {
+            await HemoAdminPolicy.RequireUser(UserRoleService.db,userRoleInfo,request.UserID,cancellationToken);
+            queryable=queryable.Where(a=>a.OrgLocationGUID==userRoleInfo.OrgLocationGUID);
+        }
         return await request.ToPaging(queryable, UserRoleService.mapper);
     }
 }

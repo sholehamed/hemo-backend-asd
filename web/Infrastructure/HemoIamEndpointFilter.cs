@@ -17,7 +17,7 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         var http=context.HttpContext;var ct=http.RequestAborted;
         var path=(http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
         if(string.IsNullOrEmpty(path))return Results.Forbid();
-        path="/"+path.TrimStart('/');
+        path="/"+path.Trim('/');
         // Existing role selection and menu/page checks are shared by all clinical roles.
         if(path.Equals("/Identity/RoleAccess/CheckPagePermission",StringComparison.OrdinalIgnoreCase)||
            path.Equals("/Identity/Menu/MenuBindUserMenu",StringComparison.OrdinalIgnoreCase))return await next(context);

@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Role_core.Commands.CreateRole;
 
@@ -39,7 +40,9 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Guid>
 
         if (!request.PRoleGUID.HasValue)
         {
-            entity.PRoleGUID = userRoleInfo.RoleGuid;
+            entity.PRoleGUID = await HemoAdminPolicy.IsAdmin(RoleService.db,userRoleInfo,cancellationToken)
+                ? await RoleService.Table.Where(r=>r.GUID==userRoleInfo.RoleGuid).Select(r=>r.PRoleGUID).SingleAsync(cancellationToken)
+                : userRoleInfo.RoleGuid;
         }
 
         if (!userRoleInfo.IsSuperAdmin)

@@ -25,7 +25,7 @@ public class RoleService : BaseRepository<Role>
         if(await HemoAdminPolicy.IsAdmin(db,userRoleInfo))
         {
             if(!await HemoAdminPolicy.ManagedRoles(db,userRoleInfo).AnyAsync(r=>r.GUID==RoleGuid))
-                throw new ServiceExeption("نقش خارج از محدوده مدیریت است.");
+                throw new ForbiddenAccessException();
             return true;
         }
         bool Valid = Table.Any(a =>

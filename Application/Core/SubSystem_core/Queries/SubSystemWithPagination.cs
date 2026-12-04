@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.SubSystem_core.Queries;
 
@@ -29,15 +30,20 @@ public class
 {
     private readonly SubSystemService SubSystemService;
 
-    public SubSystemWithPaginationQueryHandler(SubSystemService SubSystemService)
+    private readonly UserRoleService roles;
+    public SubSystemWithPaginationQueryHandler(SubSystemService SubSystemService,UserRoleService roles)
     {
         this.SubSystemService = SubSystemService;
+        this.roles=roles;
     }
 
     public async Task<PaginatedList<SubSystemWithPaginationDTO>> Handle(SubSystemWithPaginationQuery request,
         CancellationToken cancellationToken)
     {
         IQueryable<SubSystem> queryable = SubSystemService.Table;
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(SubSystemService.db,actor,cancellationToken))
+            queryable=queryable.Where(s=>HemoAdminPolicy.InspectableApis(SubSystemService.db,actor).Any(a=>a.SubSystemGUID==s.GUID));
         return await request.ToPaging(queryable, SubSystemService.mapper);
     }
 }

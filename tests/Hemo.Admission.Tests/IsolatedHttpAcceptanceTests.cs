@@ -138,7 +138,12 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             app.MapGet("/Identity/UserRole/GetCurrentUserRoles",new Web.Endpoints.UserRole().GetCurrentUserRoles).RequireAuthorization();
             app.MapFallback(async context=>
             {
-                if(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint"))
+                // The original Angular template uses /Identity/UserManagement/... as UI routes.
+                // Permit HTML navigation only to this explicitly tested page, never unknown API calls.
+                var uiNavigation=HttpMethods.IsGet(context.Request.Method)&&
+                    string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Roles,StringComparison.OrdinalIgnoreCase)&&
+                    context.Request.Headers.Accept.ToString().Contains("text/html",StringComparison.OrdinalIgnoreCase);
+                if(!uiNavigation&&(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint")))
                 {context.Response.StatusCode=404;return;}
                 context.Response.ContentType="text/html; charset=utf-8";
                 await context.Response.SendFileAsync(Path.Combine(browserRoot!,"index.html"));

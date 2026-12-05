@@ -25,7 +25,7 @@ public class AdmissionModelTests
         Assert.NotNull(db.Model.FindEntityType(typeof(PatientAdmissionReview)));
     }
     [Fact]
-    public void PhysicianLinkIsNullableAndDatabaseEnforcesFacility()
+    public void PhysicianLinkIsNullableAndReferencesExistingUserWithoutProfile()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
         var profile=db.Model.FindEntityType(typeof(HemoPhysicianProfile))!;
@@ -34,16 +34,28 @@ public class AdmissionModelTests
         Assert.True(profile.FindProperty(nameof(HemoPhysicianProfile.Version))!.IsConcurrencyToken);
         Assert.Contains(profile.GetKeys(),k=>k.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","UserGUID"}));
         Assert.Contains(profile.GetIndexes(),i=>i.IsUnique&&i.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","MedicalCouncilNumber"}));
-        var fk=Assert.Single(admission.GetForeignKeys().Where(f=>f.PrincipalEntityType.ClrType==typeof(HemoPhysicianProfile)));
+        var fk=Assert.Single(admission.GetForeignKeys().Where(f=>f.PrincipalEntityType.ClrType==typeof(User)));
         Assert.False(fk.IsRequired);
         Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
-        Assert.Equal(new[]{"OrgLocationGUID","PhysicianUserGUID"},fk.Properties.Select(p=>p.Name));
-        Assert.Equal(new[]{"OrgLocationGUID","UserGUID"},fk.PrincipalKey.Properties.Select(p=>p.Name));
+        Assert.Equal(new[]{"PhysicianUserGUID"},fk.Properties.Select(p=>p.Name));
+        Assert.Equal(new[]{"GUID"},fk.PrincipalKey.Properties.Select(p=>p.Name));
+        Assert.DoesNotContain(admission.GetForeignKeys(),f=>f.PrincipalEntityType.ClrType==typeof(HemoPhysicianProfile));
+        Assert.Contains(admission.GetIndexes(),i=>i.Properties.Select(p=>p.Name).SequenceEqual(new[]{"OrgLocationGUID","PhysicianUserGUID"}));
+        Assert.Contains(admission.GetIndexes(),i=>i.Properties.Select(p=>p.Name).SequenceEqual(new[]{"PhysicianUserGUID"}));
         var sql=db.GetService<IMigrator>().GenerateScript("20261128010000_AddHemoQualityManagement","20261130200000_AddHemoPhysicianProfile");
         Assert.Contains("CREATE TABLE [HemoPhysicianProfile]",sql);
         Assert.Contains("ADD [PhysicianUserGUID] uniqueidentifier NULL",sql);
         Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
         Assert.DoesNotContain("DROP TABLE",sql);
+        var upgrade=db.GetService<IMigrator>().GenerateScript("20261204190000_AddHemoSupplyAndInsuranceReferences","20261206010000_LinkAdmissionPhysicianToUser");
+        Assert.Contains("DROP CONSTRAINT [FK_PatientAdmission_HemoPhysicianProfile_OrgLocationGUID_PhysicianUserGUID]",upgrade);
+        Assert.Contains("FOREIGN KEY ([PhysicianUserGUID]) REFERENCES [User] ([GUID])",upgrade);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",upgrade);
+        Assert.DoesNotContain("DROP COLUMN",upgrade);
+        Assert.DoesNotContain("DROP TABLE",upgrade);
+        var downgrade=db.GetService<IMigrator>().GenerateScript("20261206010000_LinkAdmissionPhysicianToUser","20261204190000_AddHemoSupplyAndInsuranceReferences");
+        Assert.Contains("Create missing physician profiles before downgrading R07.",downgrade);
+        Assert.Contains("FOREIGN KEY ([OrgLocationGUID], [PhysicianUserGUID]) REFERENCES [HemoPhysicianProfile] ([OrgLocationGUID], [UserGUID])",downgrade);
     }
     [Fact]
     public void CareLocationHierarchyEnforcesFacilityAndRetainsLegacyAdmissionFields()
@@ -163,6 +175,7 @@ public class AdmissionModelTests
             Assert.Contains("20261204190000_AddHemoSupplyAndInsuranceReferences",await db.Database.GetAppliedMigrationsAsync());
             Assert.Empty(await db.HemoInsurance.AsNoTracking().ToListAsync());
             Assert.Empty(await db.HemoSupplySource.AsNoTracking().ToListAsync());
+            Assert.Contains("20261206010000_LinkAdmissionPhysicianToUser",await db.Database.GetAppliedMigrationsAsync());
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

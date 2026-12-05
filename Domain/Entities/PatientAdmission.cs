@@ -33,7 +33,7 @@ public class PatientAdmission : AuditedEntity
     public DateTime? ClearanceReviewedAt { get; set; }
     public byte[] Version { get; set; } = Array.Empty<byte>();
     public virtual HemoBed? Bed { get; set; }
-    public virtual HemoPhysicianProfile? PhysicianProfile { get; set; }
+    public virtual User? PhysicianUser { get; set; }
     public virtual Patient Patient { get; set; } = null!;
     public Guid? InsuranceGUID { get; set; }
     public virtual HemoInsurance? InsuranceReference { get; set; }

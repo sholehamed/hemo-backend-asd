@@ -22,10 +22,19 @@ internal static class PhysicianDirectory
         db.HemoPhysicianProfile.AsNoTracking().Where(p=>p.OrgLocationGUID==org&&p.Active&&
             Eligible(db,org).Any(r=>r.UserGUID==p.UserGUID));
 
+    // A physician without a supplementary profile is eligible; an explicitly disabled
+    // or deleted profile remains excluded until the authorized manager re-enables it.
+    internal static IQueryable<User> SelectableUsers(IApplicationDbContext db,Guid org)
+    {
+        var eligible=Eligible(db,org);
+        return db.User.AsNoTracking().Where(u=>eligible.Any(r=>r.UserGUID==u.GUID)&&
+            !db.HemoPhysicianProfile.IgnoreQueryFilters().Any(p=>p.OrgLocationGUID==org&&p.UserGUID==u.GUID&&(!p.Active||p.IsDelete)));
+    }
+
     internal static async Task<string> ResolveName(IApplicationDbContext db,Guid org,Guid user,CancellationToken ct)
     {
-        var name=await Selectable(db,org).Where(p=>p.UserGUID==user)
-            .Select(p=>p.User.FirstName+" "+p.User.LastName).SingleOrDefaultAsync(ct);
+        var name=await SelectableUsers(db,org).Where(u=>u.GUID==user)
+            .Select(u=>u.FirstName+" "+u.LastName).SingleOrDefaultAsync(ct);
         name=name?.Trim();
         if(string.IsNullOrWhiteSpace(name)||name.Length>100)
             throw new ServiceExeption("پزشک فعال و دارای مجوز در مرکز جاری یافت نشد یا نام او برای پرونده معتبر نیست.");

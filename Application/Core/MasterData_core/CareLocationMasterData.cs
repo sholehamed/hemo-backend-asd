@@ -7,8 +7,16 @@ namespace Application.Core.MasterData_core;
 
 public record CareLocationRow(Guid Guid,string Name,Guid? ParentGuid,string? ParentName,bool Active,bool Selectable,byte[] Version);
 public record CareBedChoice(Guid BedGuid,string BedNumber,Guid RoomGuid,string RoomName,Guid WardGuid,string Ward);
+public record CareParentChoice(Guid Guid,string Name);
+public sealed class CareBedLookupPage(PaginatedList<CareBedChoice> page,int pageSize,string? facilityName,IReadOnlyCollection<CareParentChoice>? wards,IReadOnlyCollection<CareParentChoice>? rooms)
+    : PaginatedList<CareBedChoice>(page.Data,page.TotalCount,page.PageNumber,pageSize)
+{
+    public string? FacilityName { get; }=facilityName;
+    public IReadOnlyCollection<CareParentChoice>? Wards { get; }=wards;
+    public IReadOnlyCollection<CareParentChoice>? Rooms { get; }=rooms;
+}
 public record CareLocationListQuery(string Kind,string? Search=null,Guid? ParentGuid=null,bool? Active=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<CareLocationRow>>;
-public record CareBedLookupQuery(string? Search=null,Guid? WardGuid=null,Guid? RoomGuid=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<CareBedChoice>>;
+public record CareBedLookupQuery(string? Search=null,Guid? WardGuid=null,Guid? RoomGuid=null,int PageNumber=1,int PageSize=20,bool IncludeHierarchy=false):IRequest<CareBedLookupPage>;
 public record CareLocationCreateCommand(string Kind,string Name,Guid? ParentGuid=null):IRequest<Guid>;
 public record CareLocationEditCommand(string Kind,Guid Guid,string Name,bool Active,byte[] Version):IRequest;
 
@@ -23,7 +31,7 @@ internal static class CareLocationDirectory
 
 public class CareLocationHandler(UserRoleService roles,AuthService auth):
     IRequestHandler<CareLocationListQuery,PaginatedList<CareLocationRow>>,
-    IRequestHandler<CareBedLookupQuery,PaginatedList<CareBedChoice>>,
+    IRequestHandler<CareBedLookupQuery,CareBedLookupPage>,
     IRequestHandler<CareLocationCreateCommand,Guid>,
     IRequestHandler<CareLocationEditCommand>
 {
@@ -80,16 +88,31 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
                 x=>new CareLocationRow(x.GUID,x.Number,x.RoomGUID,x.Parent,x.Active,x.Selectable,x.Version),r.PageNumber,r.PageSize,ct);
         }
     }
-    public async Task<PaginatedList<CareBedChoice>> Handle(CareBedLookupQuery r,CancellationToken ct)
+    public async Task<CareBedLookupPage> Handle(CareBedLookupQuery r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/CareBedLookup",ct);
         var q=CareLocationDirectory.Selectable(Db,a.OrgLocationGUID);
+        string? facility=null;
+        List<CareParentChoice>? wards=null,rooms=null;
+        if(r.IncludeHierarchy)
+        {
+            facility=await Db.OrgLocation.AsNoTracking().Where(x=>x.GUID==a.OrgLocationGUID).Select(x=>x.Name).SingleOrDefaultAsync(ct);
+            var wardRows=await q.Select(x=>new {Guid=x.Room.WardGUID,Name=x.Room.Ward.Name}).Distinct().OrderBy(x=>x.Name).ThenBy(x=>x.Guid).ToListAsync(ct);
+            wards=wardRows.Select(x=>new CareParentChoice(x.Guid,x.Name)).ToList();
+            rooms=new List<CareParentChoice>();
+            if(r.WardGuid.HasValue)
+            {
+                var roomRows=await q.Where(x=>x.Room.WardGUID==r.WardGuid.Value).Select(x=>new {Guid=x.RoomGUID,Name=x.Room.Name}).Distinct().OrderBy(x=>x.Name).ThenBy(x=>x.Guid).ToListAsync(ct);
+                rooms=roomRows.Select(x=>new CareParentChoice(x.Guid,x.Name)).ToList();
+            }
+        }
         if(r.WardGuid.HasValue)q=q.Where(x=>x.Room.WardGUID==r.WardGuid.Value);
         if(r.RoomGuid.HasValue)q=q.Where(x=>x.RoomGUID==r.RoomGuid.Value);
         var s=r.Search?.Trim()??"";if(s.Length>0)q=q.Where(x=>x.Number.Contains(s)||x.Room.Name.Contains(s)||x.Room.Ward.Name.Contains(s));
-        return await Page(q.OrderBy(x=>x.Room.Ward.Name).ThenBy(x=>x.Room.Name).ThenBy(x=>x.Number).ThenBy(x=>x.GUID)
+        var page=await Page(q.OrderBy(x=>x.Room.Ward.Name).ThenBy(x=>x.Room.Name).ThenBy(x=>x.Number).ThenBy(x=>x.GUID)
             .Select(x=>new{x.GUID,x.Number,x.RoomGUID,RoomName=x.Room.Name,x.Room.WardGUID,Ward=x.Room.Ward.Name}),
             x=>new CareBedChoice(x.GUID,x.Number,x.RoomGUID,x.RoomName,x.WardGUID,x.Ward),r.PageNumber,r.PageSize,ct);
+        return new CareBedLookupPage(page,Math.Clamp(r.PageSize,1,100),facility,wards,rooms);
     }
     private async Task ActiveWard(Guid org,Guid parent,CancellationToken ct)
     {

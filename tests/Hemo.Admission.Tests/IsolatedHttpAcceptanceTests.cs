@@ -791,6 +791,56 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.Equal(doctorUser,linkedDetail.GetProperty("physicianUserGuid").GetGuid());
             Assert.Equal(selectedDoctor.GetProperty("name").GetString(),linkedDetail.GetProperty("physician").GetString());
             Assert.Equal(JsonValueKind.Null,(await Json(await client.GetAsync(admission+"/"+id))).GetProperty("physicianUserGuid").ValueKind);
+            // Physician directory may use a valid user assignment without a supplementary profile.
+            Guid physicianAssignment;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);
+                u.ForceChangePassword=false;
+                var physicianRole=await db.UserRole.SingleAsync(x=>x.UserGUID==doctorUser&&x.OrgLocationGUID==facility);
+                var assignment=new UserRole{UserGUID=staff,RoleGUID=physicianRole.RoleGUID,OrgLocationGUID=facility,ExpireDate=DateTime.Now.AddYears(1)};
+                db.UserRole.Add(assignment);await db.SaveChangesAsync();
+                physicianAssignment=assignment.GUID;
+                Assert.False(await db.HemoPhysicianProfile.AnyAsync(p=>p.UserGUID==staff));
+            }
+            var withoutProfile=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="Edited staff"}))).GetProperty("data").EnumerateArray());
+            Assert.Equal(staff,withoutProfile.GetProperty("userGuid").GetGuid());
+            Assert.Equal(JsonValueKind.Null,withoutProfile.GetProperty("medicalCouncilNumber").ValueKind);
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-NOT-DOCTOR",PhysicianUserGuid=actors["hemo.nurse"].User}),HttpStatusCode.BadRequest);
+            var unprofiledAdmission=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-DOCTOR-USER",PhysicianUserGuid=staff,Physician="untrusted label"}),HttpStatusCode.Created)).GetGuid();
+            var unprofiledDetail=await Json(await client.GetAsync(admission+"/"+unprofiledAdmission));
+            Assert.Equal(staff,unprofiledDetail.GetProperty("physicianUserGuid").GetGuid());
+            Assert.Equal(withoutProfile.GetProperty("name").GetString(),unprofiledDetail.GetProperty("physician").GetString());
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
+                assignment.ExpireDate=DateTime.Now.AddDays(-1);
+                await db.SaveChangesAsync();
+            }
+            Assert.Empty((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="Edited staff"}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-EXPIRED-DOCTOR",PhysicianUserGuid=staff}),HttpStatusCode.BadRequest);
+            // Exercise the organization boundary separately from expiration and account flags.
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
+                assignment.ExpireDate=DateTime.Now.AddYears(1);
+                assignment.OrgLocationGUID=rootOrg;
+                await db.SaveChangesAsync();
+            }
+            Assert.Empty((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="Edited staff"}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-FOREIGN-DOCTOR",PhysicianUserGuid=staff}),HttpStatusCode.BadRequest);
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
+                assignment.OrgLocationGUID=facility;assignment.ExpireDate=DateTime.Now.AddDays(-1);
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);u.ForceChangePassword=true;
+                await db.SaveChangesAsync();
+            }
+            Assert.Equal(staff,(await Json(await client.GetAsync(admission+"/"+unprofiledAdmission))).GetProperty("physicianUserGuid").GetGuid());
             Actor("hemo.viewer");
             await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}),HttpStatusCode.Forbidden);
             Assert.False((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu="/hemo/master-data/physicians"}))).GetBoolean());
@@ -808,6 +858,17 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Denied"}),HttpStatusCode.Forbidden);
             var careChoice=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{roomGuid=newRoom}))).GetProperty("data").EnumerateArray());
             Assert.Equal(newBed,careChoice.GetProperty("bedGuid").GetGuid());
+            var hierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,pageSize=1}));
+            Assert.False(string.IsNullOrWhiteSpace(hierarchy.GetProperty("facilityName").GetString()));
+            Assert.Contains(hierarchy.GetProperty("wards").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==wardId);
+            Assert.Empty(hierarchy.GetProperty("rooms").EnumerateArray());
+            var selectedHierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,wardGuid=wardId,roomGuid=newRoom}));
+            Assert.Contains(selectedHierarchy.GetProperty("rooms").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==newRoom);
+            Assert.Equal(newBed,Assert.Single(selectedHierarchy.GetProperty("data").EnumerateArray()).GetProperty("bedGuid").GetGuid());
+            var outsideHierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,wardGuid=Guid.NewGuid()}));
+            Assert.Empty(outsideHierarchy.GetProperty("rooms").EnumerateArray());
+            Assert.Empty(outsideHierarchy.GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}),HttpStatusCode.Forbidden);
             var careId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-CARE",BedGuid=newBed}),HttpStatusCode.Created)).GetGuid();
             var careDetail=await Json(await client.GetAsync(admission+"/"+careId));
             Assert.Equal(newBed,careDetail.GetProperty("bedGuid").GetGuid());Assert.Equal("Synthetic HTTP room",careDetail.GetProperty("roomName").GetString());

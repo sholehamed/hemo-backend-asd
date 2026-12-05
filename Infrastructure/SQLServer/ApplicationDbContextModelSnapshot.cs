@@ -2810,6 +2810,7 @@ namespace Infrastructure.SQLServer
                 b.HasKey("GUID");
                 b.HasIndex("PatientGUID");
                 b.HasIndex("OrgLocationGUID", "BedGUID");
+                b.HasIndex("PhysicianUserGUID");
                 b.HasIndex("OrgLocationGUID", "PhysicianUserGUID");
                 b.HasIndex("OrgLocationGUID", "HISNumber", "IsDelete").IsUnique();
                 b.HasIndex("OrgLocationGUID", "AdmittedAt");
@@ -2917,8 +2918,8 @@ namespace Infrastructure.SQLServer
             {
                 b.HasOne("Domain.Entities.HemoBed", "Bed").WithMany().HasForeignKey("OrgLocationGUID", "BedGUID").HasPrincipalKey("OrgLocationGUID", "GUID").OnDelete(DeleteBehavior.Restrict);
                 b.Navigation("Bed");
-                b.HasOne("Domain.Entities.HemoPhysicianProfile", "PhysicianProfile").WithMany().HasForeignKey("OrgLocationGUID", "PhysicianUserGUID").HasPrincipalKey("OrgLocationGUID", "UserGUID").OnDelete(DeleteBehavior.Restrict);
-                b.Navigation("PhysicianProfile");
+                b.HasOne("Domain.Entities.User", "PhysicianUser").WithMany().HasForeignKey("PhysicianUserGUID").OnDelete(DeleteBehavior.Restrict);
+                b.Navigation("PhysicianUser");
                 b.HasOne("Domain.Entities.Patient", "Patient").WithMany("Admissions").HasForeignKey("PatientGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 b.Navigation("Patient");
                 b.HasOne("Domain.Entities.HemoInsurance", "InsuranceReference").WithMany().HasForeignKey("OrgLocationGUID", "InsuranceGUID").HasPrincipalKey("OrgLocationGUID", "GUID").OnDelete(DeleteBehavior.Restrict);

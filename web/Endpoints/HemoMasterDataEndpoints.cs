@@ -43,7 +43,7 @@ public class HemoMasterData:EndpointGroupBase
     public async Task<Ok<PaginatedList<ReferenceChoice>>> SupplySourceLookup(ISender sender,SupplySourceLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<PaginatedList<EquipmentChoice>>> BankEquipmentLookup(ISender sender,BankEquipmentLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<PaginatedList<CareLocationRow>>> CareList(ISender sender,CareLocationListQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
-    public async Task<Ok<PaginatedList<CareBedChoice>>> CareLookup(ISender sender,CareBedLookupQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
+    public async Task<Ok<CareBedLookupPage>> CareLookup(ISender sender,CareBedLookupQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
     public async Task<Ok<Guid>> CareCreate(ISender sender,CareLocationCreateCommand command,CancellationToken ct)=>TypedResults.Ok(await sender.Send(command,ct));
     public async Task<NoContent> CareEdit(ISender sender,CareLocationEditCommand command,CancellationToken ct){await sender.Send(command,ct);return TypedResults.NoContent();}
     public async Task<Ok<Dictionary<string,bool>>> Capabilities(ISender sender,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new PhysicianCapabilitiesQuery(),ct));

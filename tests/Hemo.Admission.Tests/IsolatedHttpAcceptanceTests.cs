@@ -817,11 +817,29 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                 var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
                 assignment.ExpireDate=DateTime.Now.AddDays(-1);
-                var u=await db.User.SingleAsync(x=>x.GUID==staff);u.ForceChangePassword=true;
                 await db.SaveChangesAsync();
             }
             Assert.Empty((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="Edited staff"}))).GetProperty("data").EnumerateArray());
             await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-EXPIRED-DOCTOR",PhysicianUserGuid=staff}),HttpStatusCode.BadRequest);
+            // Exercise the organization boundary separately from expiration and account flags.
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
+                assignment.ExpireDate=DateTime.Now.AddYears(1);
+                assignment.OrgLocationGUID=rootOrg;
+                await db.SaveChangesAsync();
+            }
+            Assert.Empty((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="Edited staff"}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-FOREIGN-DOCTOR",PhysicianUserGuid=staff}),HttpStatusCode.BadRequest);
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var assignment=await db.UserRole.SingleAsync(x=>x.GUID==physicianAssignment);
+                assignment.OrgLocationGUID=facility;assignment.ExpireDate=DateTime.Now.AddDays(-1);
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);u.ForceChangePassword=true;
+                await db.SaveChangesAsync();
+            }
             Assert.Equal(staff,(await Json(await client.GetAsync(admission+"/"+unprofiledAdmission))).GetProperty("physicianUserGuid").GetGuid());
             Actor("hemo.viewer");
             await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}),HttpStatusCode.Forbidden);

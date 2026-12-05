@@ -140,7 +140,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
         Assert.Equal(names.Length,names.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(155,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
+        Assert.Equal(156,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
         var typeLookup=Assert.Single(endpoints.Where(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName=="HEMO.MasterData.AdmissionTypeLookup"));
         Assert.Equal("/Identity/HemoMasterData/AdmissionTypeLookup",("/"+typeLookup.RoutePattern.RawText!.TrimStart('/')));
         Assert.Contains("POST",typeLookup.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
@@ -883,6 +883,22 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor(masterManager);await Expect(await client.GetAsync(admission+"/"+careId+"/LocationHistory"),HttpStatusCode.Forbidden);
             // R05 references: real HTTP grants, server-owned snapshots and existing equipment interlocks.
             Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.ReferencePath}))).GetBoolean());
+            var alerts=await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="AdmissionAlert"}));
+            Assert.Equal(4,alerts.GetProperty("data").GetArrayLength());
+            var allergyAlert=alerts.GetProperty("data").EnumerateArray().Single(x=>x.GetProperty("category").GetString()=="Allergy");
+            var alertId=allergyAlert.GetProperty("guid").GetGuid();var alertVersion=allergyAlert.GetProperty("version").GetString();
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogEdit",new{kind="AdmissionAlert",guid=alertId,name="Synthetic local label",active=false,version=alertVersion}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionAlert",name="Invalid",category="Other"}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionAlert",name="Duplicate",category="Allergy"}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogEdit",new{kind="AdmissionAlert",guid=alertId,name="Synthetic local label",active=true,version=alertVersion}),HttpStatusCode.NoContent);
+            Actor("hemo.admission");
+            Assert.True((await Json(await client.GetAsync(admission+"/Capabilities"))).GetProperty("admissionAlertLookup").GetBoolean());
+            var alertChoices=await Json(await client.PostAsJsonAsync(masterApi+"/AdmissionAlertLookup",new{}));
+            Assert.Contains(alertChoices.EnumerateArray(),x=>x.GetProperty("code").GetString()=="Allergy"&&x.GetProperty("name").GetString()=="Synthetic local label");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogEdit",new{kind="AdmissionAlert",guid=alertId,name="Denied",active=true,version=alertVersion}),HttpStatusCode.Forbidden);
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/AdmissionAlertLookup",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
             var typeGuid=(await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionType",name="Synthetic urgent admission",category="Emergency"}))).GetGuid();
             var typeRow=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="AdmissionType",search="Synthetic urgent"}))).GetProperty("data").EnumerateArray());
             Assert.Equal("Emergency",typeRow.GetProperty("category").GetString());

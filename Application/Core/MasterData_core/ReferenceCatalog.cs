@@ -10,6 +10,13 @@ public record ReferenceChoice(Guid Guid,string Name);
 public record EquipmentChoice(Guid Guid,string Code,string Name,string Category,string Status,bool Operational);
 public record ReferenceCatalogListQuery(string Kind,string? Search=null,bool? Active=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<ReferenceCatalogRow>>;
 public record ReferenceCatalogCreateCommand(string Kind,string Name,string? Category=null):IRequest<Guid>;
+public record AdmissionAlertDefinition(string Code,string Name);
+public record AdmissionAlertLookupQuery : IRequest<IReadOnlyList<AdmissionAlertDefinition>>;
+public static class AdmissionAlertCodes
+{
+    public static readonly string[] All=["Allergy","Alloantibody","Leukoreduced","Irradiated"];
+    public static bool Valid(string? code)=>All.Contains(code);
+}
 public record AdmissionTypeLookupQuery(string? Search=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<ReferenceChoice>>;
 public record ReferenceCatalogEditCommand(string Kind,Guid Guid,string Name,bool Active,byte[] Version):IRequest;
 public record InsuranceLookupQuery(string? Search=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<ReferenceChoice>>;
@@ -40,11 +47,12 @@ public class ReferenceCatalogHandler(UserRoleService roles,AuthService auth):
     IRequestHandler<ReferenceCatalogCreateCommand,Guid>,IRequestHandler<ReferenceCatalogEditCommand>,
     IRequestHandler<InsuranceLookupQuery,PaginatedList<ReferenceChoice>>,
     IRequestHandler<AdmissionTypeLookupQuery,PaginatedList<ReferenceChoice>>,
+    IRequestHandler<AdmissionAlertLookupQuery,IReadOnlyList<AdmissionAlertDefinition>>,
     IRequestHandler<SupplySourceLookupQuery,PaginatedList<ReferenceChoice>>,
     IRequestHandler<BankEquipmentLookupQuery,PaginatedList<EquipmentChoice>>
 {
     private IApplicationDbContext Db=>roles.db;
-    private static void Kind(string kind){if(kind is not ("Insurance" or "SupplySource" or "AdmissionType"))throw new ServiceExeption("نوع اطلاعات پایه معتبر نیست.");}
+    private static void Kind(string kind){if(kind is not ("Insurance" or "SupplySource" or "AdmissionType" or "AdmissionAlert"))throw new ServiceExeption("نوع اطلاعات پایه معتبر نیست.");}
     private static string Label(string kind,string? name){var s=name?.Trim()??"";if(s.Length==0||s.Length>(kind=="SupplySource"?200:100))throw new ServiceExeption("عنوان اطلاعات پایه معتبر نیست.");return s;}
     private static void Version(byte[] actual,byte[] submitted){if(submitted?.Length!=8||!actual.SequenceEqual(submitted))throw new ServiceExeption("نسخه اطلاعات تغییر کرده است؛ دوباره بارگذاری کنید.");}
     private static async Task<PaginatedList<R>> Page<T,R>(IQueryable<T> q,Func<T,R> map,int number,int size,CancellationToken ct)
@@ -62,6 +70,11 @@ public class ReferenceCatalogHandler(UserRoleService roles,AuthService auth):
     public async Task<PaginatedList<ReferenceCatalogRow>> Handle(ReferenceCatalogListQuery r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/ReferenceCatalogList",ct);Kind(r.Kind);var s=r.Search?.Trim()??"";
+        if(r.Kind=="AdmissionAlert"){
+            var q=Db.HemoAdmissionAlert.AsNoTracking().Where(x=>x.OrgLocationGUID==a.OrgLocationGUID);
+            if(r.Active.HasValue)q=q.Where(x=>x.Active==r.Active.Value);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s));
+            return await Page(q.OrderBy(x=>x.Category).ThenBy(x=>x.GUID).Select(x=>new{x.GUID,x.Name,x.Active,x.Version,x.Category}),x=>new ReferenceCatalogRow(x.GUID,x.Name,x.Active,x.Version,x.Category),r.PageNumber,r.PageSize,ct);
+        }
         if(r.Kind=="AdmissionType"){
             var q=Db.HemoAdmissionType.AsNoTracking().Where(x=>x.OrgLocationGUID==a.OrgLocationGUID);
             if(r.Active.HasValue)q=q.Where(x=>x.Active==r.Active.Value);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s));
@@ -77,6 +90,12 @@ public class ReferenceCatalogHandler(UserRoleService roles,AuthService auth):
             if(r.Active.HasValue)q=q.Where(x=>x.Active==r.Active.Value);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s));
             return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.GUID).Select(x=>new{x.GUID,x.Name,x.Active,x.Version}),x=>new ReferenceCatalogRow(x.GUID,x.Name,x.Active,x.Version),r.PageNumber,r.PageSize,ct);
         }
+    }
+    public async Task<IReadOnlyList<AdmissionAlertDefinition>> Handle(AdmissionAlertLookupQuery r,CancellationToken ct)
+    {
+        var a=await MasterDataAccess.Require(roles,auth,"post","/AdmissionAlertLookup",ct);
+        var rows=await Db.HemoAdmissionAlert.AsNoTracking().Where(x=>x.OrgLocationGUID==a.OrgLocationGUID&&x.Active).Select(x=>new AdmissionAlertDefinition(x.Category,x.Name)).ToListAsync(ct);
+        return rows.Where(x=>AdmissionAlertCodes.Valid(x.Code)).ToArray();
     }
     public async Task<PaginatedList<ReferenceChoice>> Handle(AdmissionTypeLookupQuery r,CancellationToken ct)
     {
@@ -116,6 +135,11 @@ public class ReferenceCatalogHandler(UserRoleService roles,AuthService auth):
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/ReferenceCatalogCreate",ct);Kind(r.Kind);var s=Label(r.Kind,r.Name);
         return await Write(async()=>{
+            if(r.Kind=="AdmissionAlert"){
+                if(!AdmissionAlertCodes.Valid(r.Category))throw new ServiceExeption("کد بالینی هشدار معتبر نیست.");
+                if(await Db.HemoAdmissionAlert.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==a.OrgLocationGUID&&x.Category==r.Category,ct))throw new ServiceExeption("تعریف این هشدار قبلاً ثبت شده است.");
+                var alert=new HemoAdmissionAlert{OrgLocationGUID=a.OrgLocationGUID,Name=s,Category=r.Category!};Db.HemoAdmissionAlert.Add(alert);return alert.GUID;
+            }
             if(r.Kind=="AdmissionType"){
                 if(r.Category is not ("Inpatient" or "Emergency" or "Outpatient"))throw new ServiceExeption("طبقه‌بندی نوع پذیرش معتبر نیست.");
                 if(await Db.HemoAdmissionType.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==a.OrgLocationGUID&&x.Name==s,ct))throw new ServiceExeption("نوع پذیرش تکراری است.");
@@ -133,7 +157,11 @@ public class ReferenceCatalogHandler(UserRoleService roles,AuthService auth):
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/ReferenceCatalogEdit",ct);Kind(r.Kind);var s=Label(r.Kind,r.Name);
         await Write(async()=>{
-            if(r.Kind=="AdmissionType"){
+            if(r.Kind=="AdmissionAlert"){
+                if(!r.Active)throw new ServiceExeption("غیرفعال‌سازی هشدار بالینی پایه مجاز نیست.");
+                var x=await Db.HemoAdmissionAlert.SingleOrDefaultAsync(x=>x.OrgLocationGUID==a.OrgLocationGUID&&x.GUID==r.Guid,ct)??throw new ServiceExeption("تعریف هشدار یافت نشد.");
+                Version(x.Version,r.Version);x.Name=s;x.Active=true;
+            }else if(r.Kind=="AdmissionType"){
                 var x=await Db.HemoAdmissionType.SingleOrDefaultAsync(x=>x.OrgLocationGUID==a.OrgLocationGUID&&x.GUID==r.Guid,ct)??throw new ServiceExeption("نوع پذیرش یافت نشد.");
                 Version(x.Version,r.Version);
                 if(await Db.HemoAdmissionType.IgnoreQueryFilters().AnyAsync(y=>y.OrgLocationGUID==a.OrgLocationGUID&&y.GUID!=r.Guid&&y.Name==s,ct))throw new ServiceExeption("نوع پذیرش تکراری است.");

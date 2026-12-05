@@ -848,7 +848,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             if(browserEnabled)
             {
                 // Pass ephemeral credentials through stdin only. Never write them to disk, command line or logs.
-                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.admin","hemo.bloodbank"}.ToDictionary(
+                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.admin","hemo.bloodbank","hemo.nurse"}.ToDictionary(
                     name=>name,name=>new{token=Token(name),role=actors[name].Role});
                 using var browser=new Process{StartInfo=new ProcessStartInfo("node"){
                     UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}};

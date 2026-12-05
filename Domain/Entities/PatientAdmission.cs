@@ -13,6 +13,9 @@ public class PatientAdmission : AuditedEntity
     public string Physician { get; set; } = ""; // Historical display snapshot.
     public Guid? PhysicianUserGUID { get; set; }
     public string AdmissionType { get; set; } = "Inpatient";
+    public Guid? AdmissionTypeGUID { get; set; }
+    public string? AdmissionTypeName { get; set; }
+    public virtual HemoAdmissionType? AdmissionTypeReference { get; set; }
     public string? Diagnosis { get; set; }
     public string? Insurance { get; set; }
     public string? BloodGroup { get; set; }

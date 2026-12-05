@@ -38,6 +38,7 @@ public static class HemoMasterDataDemoSeed
         ("reference-create","post","/Identity/HemoMasterData/ReferenceCatalogCreate"),
         ("reference-edit","post","/Identity/HemoMasterData/ReferenceCatalogEdit"),
         ("insurance-lookup","post","/Identity/HemoMasterData/InsuranceLookup"),
+        ("admission-type-lookup","post","/Identity/HemoMasterData/AdmissionTypeLookup"),
         ("supply-lookup","post","/Identity/HemoMasterData/SupplySourceLookup"),
         ("equipment-lookup","post","/Identity/HemoMasterData/BankEquipmentLookup")
     ];
@@ -163,12 +164,22 @@ public static class HemoMasterDataDemoSeed
             var reference=await MenuFor(ReferencePath,"مدیریت بیمه و منابع تأمین",true);
             var insuranceLookup=await MenuFor(InsuranceLookupPath,"انتخاب بیمه (داخلی)",false);
             await Map(reference,new[]{apiIds["capabilities"],apiIds["reference-list"],apiIds["reference-create"],apiIds["reference-edit"]},new[]{manager.GUID});
-            await Map(insuranceLookup,new[]{apiIds["insurance-lookup"]},admissionRoles);
+            await Map(insuranceLookup,new[]{apiIds["insurance-lookup"],apiIds["admission-type-lookup"]},admissionRoles);
             if(includeBank)
             {
                 var bankLookup=await MenuFor(BankReferenceLookupPath,"انتخاب اطلاعات بانک خون (داخلی)",false);
                 var bankRoles=await db.Role.Where(x=>x.OrgLocationGUID==org&&(x.ConvertID==Prefix+"BloodBank"||x.ConvertID==Prefix+"BankSupervisor")).Select(x=>x.GUID).ToListAsync(ct);
                 await Map(bankLookup,new[]{apiIds["supply-lookup"],apiIds["equipment-lookup"]},bankRoles);
+            }
+            foreach(var (category,name) in new[]{("Inpatient","بستری"),("Emergency","اورژانس"),("Outpatient","سرپایی")})
+            {
+                var marker="HEMO-R07-ADMISSION-TYPE:"+category;
+                if(!await db.HemoAdmissionType.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==marker,ct))
+                {
+                    if(await db.HemoAdmissionType.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name==name,ct))
+                        throw new InvalidOperationException("Admission type seed conflicts with existing reference.");
+                    db.HemoAdmissionType.Add(new HemoAdmissionType{OrgLocationGUID=org,Name=name,Category=category,ConvertID=marker});await db.SaveChangesAsync(ct);
+                }
             }
             if(!await db.HemoInsurance.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.ConvertID==Marker+"Insurance",ct))
             {

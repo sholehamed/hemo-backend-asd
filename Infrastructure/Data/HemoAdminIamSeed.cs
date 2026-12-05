@@ -16,6 +16,8 @@ public static class HemoAdminIamSeed
     public const string UserRoles="/Identity/UserManagement/UserRole/:UserGuid";
     public const string CreateUserRole="/Identity/UserManagement/UserRole/CreateUserRole/:UserGuid";
     public const string EditUserRole="/Identity/UserManagement/UserRole/ChangeUserRole/:UserGuid/:GUID";
+    public const string Invites="/Identity/UserManagement/UserInvite";
+    public const string CreateInvite=Invites+"/CreateUserInvite";
     public const string SystemSettings="/Identity/SystemSetting";
     public const string Organization="/Identity/Organization";
     public const string Menus=SystemSettings+"/Menu";
@@ -37,6 +39,8 @@ public static class HemoAdminIamSeed
       (UserRoles,"نقش‌های کاربر",false,[("post","/Identity/UserRole/BindPaging"),("delete","/Identity/UserRole/{Guid}")]),
       (CreateUserRole,"انتساب نقش",false,[("post","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")]),
       (EditUserRole,"ویرایش انتساب",false,[("get","/Identity/UserRole/{Guid}"),("put","/Identity/UserRole"),("get","/Identity/Role/RoleFindAllTree"),("post","/Identity/OrgLocation/SimpleBindPaging")]),
+      (Invites,"دعوت کاربران",true,[("post","/Identity/UserInvite/BindPaging"),("delete","/Identity/UserInvite/{Guid}")]),
+      (CreateInvite,"ثبت دعوت",false,[("post","/Identity/UserInvite")]),
       (Menus,"منوها",true,[("post","/Identity/Menu/BindPaging")]),
       (Apis,"APIها",true,[("post","/Identity/Api/BindPaging")]),
       (MenuApis,"ارتباط منو و API",true,[("post","/Identity/MenuApi/BindPaging")]),

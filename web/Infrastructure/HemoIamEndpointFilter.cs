@@ -10,6 +10,7 @@ using Application.Core.UserRole_core.Commands.UpdateUserRole;
 using Application.Core.RoleAccess_core.Commands.RoleAccessCopyRoleAccess;
 using Application.Core.RoleAccess_core.Commands.UpdateRoleAccess;
 using Application.Core.RoleAccess_core.Commands.RoleAccessUpdateAccessFromOrglocation;
+using Application.Core.UserInvite_core.Commands.UserInviteUpdateUserInvite;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,6 +38,16 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
         if(http.User.Identity?.IsAuthenticated!=true||auth.GetTokenExpireDate() is not DateTime expiry||expiry<=DateTime.Now||
            !Guid.TryParse(http.User.FindFirst("TokenKey")?.Value,out var token)||!users.CheckToken(token.ToString()))
             return Results.Unauthorized();
+        // Recipient self-service requires a valid session, not a facility administrative grant.
+        if(path.Equals("/Identity/UserInvite/BindCurrentUserInvites",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPost(http.Request.Method))
+            return await next(context);
+        if(path.Equals("/Identity/UserInvite/UpdateStatusUserInvite",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPut(http.Request.Method))
+        {
+            var response=context.Arguments.OfType<UserInviteUpdateUserInviteCommand>().SingleOrDefault();
+            if(response==null||!await roles.db.UserInvite.AnyAsync(i=>i.GUID==response.GUID&&i.UserGUID==auth.GetUserGUID(),ct))
+                return Results.Forbid();
+            return await next(context);
+        }
         long key;
         try{key=auth.GetUserRoleGkey();}catch{return Results.Forbid();}
         var now=DateTime.Now;
@@ -65,7 +76,8 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
                     var marker=HemoAdminPolicy.UserMarker(actor.OrgLocationGUID);
                     if(!await roles.db.User.AnyAsync(u=>u.GUID==target&&u.ConvertID==marker,ct)||
                        await roles.db.UserRole.IgnoreQueryFilters().AnyAsync(r=>r.UserGUID==target,ct)||
-                       await roles.db.HemoPhysicianProfile.IgnoreQueryFilters().AnyAsync(p=>p.UserGUID==target,ct))
+                       await roles.db.HemoPhysicianProfile.IgnoreQueryFilters().AnyAsync(p=>p.UserGUID==target,ct)||
+                       await roles.db.UserInvite.IgnoreQueryFilters().AnyAsync(i=>i.UserGUID==target,ct))
                         return Results.Forbid();
                 }
             }
@@ -85,6 +97,12 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
                 var allowed=method=="post"&&normalized.EndsWith("/bindpaging")||
                     method=="get"&&(normalized=="/identity/menu/menubindtreemenu"||normalized=="/identity/menuapi/bindbymenu/{menuguid}");
                 if(!allowed)return Results.Forbid();
+            }
+            if(endpointGroup=="userinvite")
+            {
+                if(!(method=="post"&&(normalized=="/identity/userinvite"||normalized=="/identity/userinvite/bindpaging")||
+                     method=="delete"&&normalized=="/identity/userinvite/{guid}"))
+                    return Results.Forbid();
             }
             if(endpointGroup=="orglocation"&&!(method=="post"&&(normalized.EndsWith("/bindpaging")||normalized.EndsWith("/simplebindpaging"))||
                method=="get"&&normalized=="/identity/orglocation/{guid}"||method=="put"&&normalized=="/identity/orglocation"))

@@ -131,6 +131,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         new Web.Endpoints.MenuApi().Map(app);
         new Web.Endpoints.User().Map(app);
         new Web.Endpoints.UserRole().Map(app);
+        new Web.Endpoints.UserInvite().Map(app);
         new Web.Endpoints.OrgLocation().Map(app);
         new Web.Endpoints.Api().Map(app);
         new Web.Endpoints.SubSystem().Map(app);
@@ -152,7 +153,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
                     (string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Roles,StringComparison.OrdinalIgnoreCase)||
                      string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Users,StringComparison.OrdinalIgnoreCase)||
                      string.Equals(context.Request.Path.Value,HemoAdminIamSeed.CreateUser,StringComparison.OrdinalIgnoreCase)||
-                     new[]{HemoAdminIamSeed.Menus,HemoAdminIamSeed.Apis,HemoAdminIamSeed.MenuApis,HemoAdminIamSeed.Subsystems,HemoAdminIamSeed.Organizations,HemoAdminIamSeed.OrganizationTypes}
+                     new[]{HemoAdminIamSeed.Invites,HemoAdminIamSeed.CreateInvite,HemoAdminIamSeed.Menus,HemoAdminIamSeed.Apis,HemoAdminIamSeed.MenuApis,HemoAdminIamSeed.Subsystems,HemoAdminIamSeed.Organizations,HemoAdminIamSeed.OrganizationTypes}
                          .Contains(context.Request.Path.Value,StringComparer.OrdinalIgnoreCase))&&
                     context.Request.Headers.Accept.ToString().Contains("text/html",StringComparison.OrdinalIgnoreCase);
                 if(!uiNavigation&&(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint")))
@@ -641,6 +642,42 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.DeleteAsync(usersApi+"/"+pending),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(rolesApi+"/"+newRole),HttpStatusCode.NoContent);
+
+            // Invitations: scope, explicit grants and recipient consent are independent of role assignment.
+            const string inviteApi="/Identity/UserInvite";
+            Actor("hemo.viewer");
+            Assert.False((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Invites}))).GetBoolean());
+            await Expect(await client.PostAsJsonAsync(inviteApi+"/BindPaging",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Invites}))).GetBoolean());
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=masterManager}),HttpStatusCode.BadRequest);
+            var localInvite=(await Json(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.BadRequest);
+            Guid foreignInvite;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var foreign=new UserInvite{UserGUID=staff,OrgLocationGUID=rootOrg,UserInfo=staffInput.username,OrgLocationAccepted=true};
+                db.UserInvite.Add(foreign);await db.SaveChangesAsync();foreignInvite=foreign.GUID;
+                Assert.False(await db.UserRole.AnyAsync(r=>r.UserGUID==staff));
+                Assert.Null((await db.UserInvite.SingleAsync(i=>i.GUID==localInvite)).UserAccepted);
+            }
+            var invites=await Json(await client.PostAsJsonAsync(inviteApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(invites.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==localInvite);
+            Assert.DoesNotContain(invites.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==foreignInvite);
+            await Expect(await client.DeleteAsync(inviteApi+"/"+foreignInvite),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi,new{guid=localInvite,userGUID=staff,orgLocationGUID=facility,userAccepted=true,userInfo=staffInput.username}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=localInvite,userAccepted=true}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(accessApi+"/UpdateAccessFromOrglocation",new{roleGUID=rootRole,menuGUIDs=Array.Empty<Guid>(),orglocationPackageGUID=Guid.NewGuid()}),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync(inviteApi+"/"+localInvite),HttpStatusCode.NoContent);
+            var acceptedInvite=(await Json(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Created)).GetGuid();
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var accepted=await db.UserInvite.SingleAsync(i=>i.GUID==acceptedInvite);accepted.UserAccepted=true;await db.SaveChangesAsync();
+            }
+            await Expect(await client.DeleteAsync(inviteApi+"/"+acceptedInvite),HttpStatusCode.Forbidden);
 
             // Shared metadata is inspectable only within HEMO, never editable by a scoped Admin.
             Guid outsideMenu,outsideApi,outsideLink,outsideSubsystem,outsideType,centerType;

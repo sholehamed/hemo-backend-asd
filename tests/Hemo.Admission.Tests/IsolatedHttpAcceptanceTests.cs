@@ -140,7 +140,10 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
         Assert.Equal(names.Length,names.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(154,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
+        Assert.Equal(155,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
+        var typeLookup=Assert.Single(endpoints.Where(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName=="HEMO.MasterData.AdmissionTypeLookup"));
+        Assert.Equal("/Identity/HemoMasterData/AdmissionTypeLookup",("/"+typeLookup.RoutePattern.RawText!.TrimStart('/')));
+        Assert.Contains("POST",typeLookup.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
         Assert.Equal(endpoints.Length,endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         if(browserEnabled)
         {

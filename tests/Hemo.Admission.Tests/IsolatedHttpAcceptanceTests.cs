@@ -687,8 +687,8 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.Empty((await Json(await client.PostAsJsonAsync("/Identity/Menu/BindPaging",new{pGUID=outsideMenu}))).GetProperty("data").EnumerateArray());
             await Expect(await client.PostAsJsonAsync("/Identity/Api/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
             await Expect(await client.PostAsJsonAsync("/Identity/Api/BindPaging",new{filters=new[]{new{filterBy="Sensitive",value="x",operatorType="contains"}}}),HttpStatusCode.Forbidden);
-            foreach(var id in new[]{("Menu",outsideMenu),("Api",outsideApi),("MenuApi",outsideLink),("SubSystem",outsideSubsystem),("OrgLocationType",outsideType)})
-                await Expect(await client.DeleteAsync("/Identity/"+id.Item1+"/"+id.Item2),HttpStatusCode.Forbidden);
+            foreach(var metadataTarget in new[]{("Menu",outsideMenu),("Api",outsideApi),("MenuApi",outsideLink),("SubSystem",outsideSubsystem),("OrgLocationType",outsideType)})
+                await Expect(await client.DeleteAsync("/Identity/"+metadataTarget.Item1+"/"+metadataTarget.Item2),HttpStatusCode.Forbidden);
             await Expect(await client.PutAsJsonAsync("/Identity/Menu/UpdateMenuIsPublic",new{guid=outsideMenu}),HttpStatusCode.Forbidden);
             await Expect(await client.PutAsJsonAsync("/Identity/SubSystem/UpdateSubSystemIsActive",new{guid=outsideSubsystem,active=false}),HttpStatusCode.Forbidden);
             await Expect(await client.PostAsJsonAsync("/Identity/Api/UpateApiList",new{}),HttpStatusCode.Forbidden);

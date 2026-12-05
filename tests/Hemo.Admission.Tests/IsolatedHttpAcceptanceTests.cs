@@ -880,6 +880,28 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor(masterManager);await Expect(await client.GetAsync(admission+"/"+careId+"/LocationHistory"),HttpStatusCode.Forbidden);
             // R05 references: real HTTP grants, server-owned snapshots and existing equipment interlocks.
             Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.ReferencePath}))).GetBoolean());
+            var typeGuid=(await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionType",name="Synthetic urgent admission",category="Emergency"}))).GetGuid();
+            var typeRow=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="AdmissionType",search="Synthetic urgent"}))).GetProperty("data").EnumerateArray());
+            Assert.Equal("Emergency",typeRow.GetProperty("category").GetString());
+            Actor("hemo.admission");
+            Assert.True((await Json(await client.GetAsync(admission+"/Capabilities"))).GetProperty("admissionTypeLookup").GetBoolean());
+            Assert.Contains((await Json(await client.PostAsJsonAsync(masterApi+"/AdmissionTypeLookup",new{}))).GetProperty("data").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==typeGuid);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionType",name="Denied",category="Emergency"}),HttpStatusCode.Forbidden);
+            var typedId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-TYPED",AdmissionType="Inpatient",AdmissionTypeGuid=typeGuid}),HttpStatusCode.Created)).GetGuid();
+            var typedDetail=await Json(await client.GetAsync(admission+"/"+typedId));
+            Assert.Equal(typeGuid,typedDetail.GetProperty("admissionTypeGuid").GetGuid());
+            Assert.Equal("Emergency",typedDetail.GetProperty("admissionType").GetString());
+            Assert.Equal("Synthetic urgent admission",typedDetail.GetProperty("admissionTypeName").GetString());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-BAD-TYPE",AdmissionTypeGuid=Guid.NewGuid()}),HttpStatusCode.BadRequest);
+            Actor(masterManager);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogEdit",new{kind="AdmissionType",guid=typeGuid,name="Synthetic retired admission",active=false,version=typeRow.GetProperty("version").GetString()}),HttpStatusCode.NoContent);
+            Actor("hemo.admission");
+            Assert.DoesNotContain((await Json(await client.PostAsJsonAsync(masterApi+"/AdmissionTypeLookup",new{}))).GetProperty("data").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==typeGuid);
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-INACTIVE-TYPE",AdmissionTypeGuid=typeGuid}),HttpStatusCode.BadRequest);
+            Assert.Equal("Synthetic urgent admission",(await Json(await client.GetAsync(admission+"/"+typedId))).GetProperty("admissionTypeName").GetString());
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/AdmissionTypeLookup",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
             var refInsurance=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="Insurance"}))).GetProperty("data").EnumerateArray());
             var insuranceId=refInsurance.GetProperty("guid").GetGuid();
             var refSupply=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="SupplySource"}))).GetProperty("data").EnumerateArray());

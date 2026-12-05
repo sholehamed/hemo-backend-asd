@@ -808,6 +808,17 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Denied"}),HttpStatusCode.Forbidden);
             var careChoice=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{roomGuid=newRoom}))).GetProperty("data").EnumerateArray());
             Assert.Equal(newBed,careChoice.GetProperty("bedGuid").GetGuid());
+            var hierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,pageSize=1}));
+            Assert.False(string.IsNullOrWhiteSpace(hierarchy.GetProperty("facilityName").GetString()));
+            Assert.Contains(hierarchy.GetProperty("wards").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==wardId);
+            Assert.Empty(hierarchy.GetProperty("rooms").EnumerateArray());
+            var selectedHierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,wardGuid=wardId,roomGuid=newRoom}));
+            Assert.Contains(selectedHierarchy.GetProperty("rooms").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==newRoom);
+            Assert.Equal(newBed,Assert.Single(selectedHierarchy.GetProperty("data").EnumerateArray()).GetProperty("bedGuid").GetGuid());
+            var outsideHierarchy=await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{includeHierarchy=true,wardGuid=Guid.NewGuid()}));
+            Assert.Empty(outsideHierarchy.GetProperty("rooms").EnumerateArray());
+            Assert.Empty(outsideHierarchy.GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}),HttpStatusCode.Forbidden);
             var careId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-CARE",BedGuid=newBed}),HttpStatusCode.Created)).GetGuid();
             var careDetail=await Json(await client.GetAsync(admission+"/"+careId));
             Assert.Equal(newBed,careDetail.GetProperty("bedGuid").GetGuid());Assert.Equal("Synthetic HTTP room",careDetail.GetProperty("roomName").GetString());

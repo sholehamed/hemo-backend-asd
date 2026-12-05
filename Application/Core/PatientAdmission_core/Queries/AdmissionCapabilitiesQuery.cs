@@ -3,7 +3,7 @@ using Application.Common.Utility.Security;
 namespace Application.Core.PatientAdmission_core.Queries;
 
 public record AdmissionCapabilitiesQuery : IRequest<AdmissionCapabilities>;
-public record AdmissionCapabilities(bool Stats,bool List,bool Detail,bool Find,bool History,bool Reviews,bool Create,bool Update,bool Review,bool Identity,bool PhysicianLookup=false,bool CareBedLookup=false,bool LocationHistory=false,bool InsuranceLookup=false,bool AdmissionTypeLookup=false);
+public record AdmissionCapabilities(bool Stats,bool List,bool Detail,bool Find,bool History,bool Reviews,bool Create,bool Update,bool Review,bool Identity,bool PhysicianLookup=false,bool CareBedLookup=false,bool LocationHistory=false,bool InsuranceLookup=false,bool AdmissionTypeLookup=false,bool AdmissionAlertLookup=false);
 
 public class AdmissionCapabilitiesQueryHandler(UserRoleService roles,AuthService auth) : IRequestHandler<AdmissionCapabilitiesQuery,AdmissionCapabilities>
 {
@@ -18,6 +18,7 @@ public class AdmissionCapabilitiesQueryHandler(UserRoleService roles,AuthService
             await MasterDataAccess.Can(roles,user,"post","/CareBedLookup",ct),
             await Can("get","/{guid}")&&await Can("get","/{guid}/LocationHistory"),
             await MasterDataAccess.Can(roles,user,"post","/InsuranceLookup",ct),
-            await MasterDataAccess.Can(roles,user,"post","/AdmissionTypeLookup",ct));
+            await MasterDataAccess.Can(roles,user,"post","/AdmissionTypeLookup",ct),
+            await MasterDataAccess.Can(roles,user,"post","/AdmissionAlertLookup",ct));
     }
 }

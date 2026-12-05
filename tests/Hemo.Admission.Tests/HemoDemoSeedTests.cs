@@ -143,7 +143,8 @@ public class HemoDemoSeedTests
             Assert.Equal("منبع تأمین آموزشی R05",Assert.Single(await db.HemoSupplySource.ToListAsync(ct)).Name);
             var refs=new[]{HemoMasterDataDemoSeed.ReferencePath,HemoMasterDataDemoSeed.InsuranceLookupPath};
             Assert.True(beforeRefs.SetEquals(await db.RoleAccess.Where(x=>!refs.Contains(x.Menu.routerLink)).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
-            Assert.Equal(8,await db.RoleAccess.CountAsync(x=>refs.Contains(x.Menu.routerLink),ct));
+            Assert.Equal(10,await db.RoleAccess.CountAsync(x=>refs.Contains(x.Menu.routerLink),ct));
+            Assert.Equal(4,await db.HemoAdmissionAlert.CountAsync(ct));
             Assert.Equal(3,await db.HemoAdmissionType.CountAsync(ct));
             Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.BankReferenceLookupPath,ct));
             insurance.Name="Renamed insurance";insurance.Active=false;await db.SaveChangesAsync(ct);

@@ -2620,6 +2620,30 @@ namespace Infrastructure.SQLServer
                 b.HasIndex("OrgLocationGUID", "IdentificationType", "IdentificationNumber", "IsDelete").IsUnique();
                 b.ToTable("Patient");
             });
+            modelBuilder.Entity("Domain.Entities.HemoAdmissionAlert", b =>
+            {
+                b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
+                b.Property<DateTime>("Created").HasColumnType("datetime2");
+                b.Property<string>("ConvertID").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<Guid>("CreatedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("CreatedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime>("LastModified").HasColumnType("datetime2");
+                b.Property<Guid>("LastModifiedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("LastModifiedByIP").IsRequired().HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<DateTime?>("Deleted").HasColumnType("datetime2");
+                b.Property<Guid?>("DeletedBy").HasColumnType("uniqueidentifier");
+                b.Property<string>("DeletedByIP").HasMaxLength(256).IsUnicode(true).HasColumnType("nvarchar(256)");
+                b.Property<bool>("IsDelete").HasColumnType("bit");
+                b.Property<Guid>("OrgLocationGUID").HasColumnType("uniqueidentifier");
+                b.Property<string>("Name").IsRequired().HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
+                b.Property<string>("Category").IsRequired().HasMaxLength(32).HasColumnType("nvarchar(32)");
+                b.Property<bool>("Active").HasColumnType("bit");
+                b.Property<byte[]>("Version").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().IsRequired().HasColumnType("rowversion");
+                b.HasKey("GUID");
+                b.HasAlternateKey("OrgLocationGUID", "GUID");
+                b.HasIndex("OrgLocationGUID", "Category").IsUnique();
+                b.ToTable("HemoAdmissionAlert");
+            });
             modelBuilder.Entity("Domain.Entities.HemoAdmissionType", b =>
             {
                 b.Property<Guid>("GUID").ValueGeneratedOnAdd().HasColumnType("uniqueidentifier");
@@ -2901,6 +2925,11 @@ namespace Infrastructure.SQLServer
                 b.ToTable("PatientAdmissionReview");
             });
             modelBuilder.Entity("Domain.Entities.Patient", b =>
+            {
+                b.HasOne("Domain.Entities.OrgLocation", "OrgLocation").WithMany().HasForeignKey("OrgLocationGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                b.Navigation("OrgLocation");
+            });
+            modelBuilder.Entity("Domain.Entities.HemoAdmissionAlert", b =>
             {
                 b.HasOne("Domain.Entities.OrgLocation", "OrgLocation").WithMany().HasForeignKey("OrgLocationGUID").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 b.Navigation("OrgLocation");

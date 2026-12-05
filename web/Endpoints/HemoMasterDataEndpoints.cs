@@ -32,6 +32,7 @@ public class HemoMasterData:EndpointGroupBase
         group.MapPost("ReferenceCatalogList",ReferenceCatalogList).WithName("HEMO.MasterData.ReferenceCatalogList");
         group.MapPost("ReferenceCatalogCreate",ReferenceCatalogCreate).WithName("HEMO.MasterData.ReferenceCatalogCreate");
         group.MapPost("ReferenceCatalogEdit",ReferenceCatalogEdit).WithName("HEMO.MasterData.ReferenceCatalogEdit");
+        group.MapPost("AdmissionAlertLookup",AdmissionAlertLookup).WithName("HEMO.MasterData.AdmissionAlertLookup");
         group.MapPost("AdmissionTypeLookup",AdmissionTypeLookup).WithName("HEMO.MasterData.AdmissionTypeLookup");
         group.MapPost("InsuranceLookup",InsuranceLookup).WithName("HEMO.MasterData.InsuranceLookup");
         group.MapPost("SupplySourceLookup",SupplySourceLookup).WithName("HEMO.MasterData.SupplySourceLookup");
@@ -40,6 +41,7 @@ public class HemoMasterData:EndpointGroupBase
     public async Task<Ok<PaginatedList<ReferenceCatalogRow>>> ReferenceCatalogList(ISender sender,ReferenceCatalogListQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<Guid>> ReferenceCatalogCreate(ISender sender,ReferenceCatalogCreateCommand input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<NoContent> ReferenceCatalogEdit(ISender sender,ReferenceCatalogEditCommand input,CancellationToken ct){await sender.Send(input,ct);return TypedResults.NoContent();}
+    public async Task<Ok<IReadOnlyList<AdmissionAlertDefinition>>> AdmissionAlertLookup(ISender sender,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new AdmissionAlertLookupQuery(),ct));
     public async Task<Ok<PaginatedList<ReferenceChoice>>> AdmissionTypeLookup(ISender sender,AdmissionTypeLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<PaginatedList<ReferenceChoice>>> InsuranceLookup(ISender sender,InsuranceLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));
     public async Task<Ok<PaginatedList<ReferenceChoice>>> SupplySourceLookup(ISender sender,SupplySourceLookupQuery input,CancellationToken ct)=>TypedResults.Ok(await sender.Send(input,ct));

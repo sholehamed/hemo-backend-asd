@@ -19,6 +19,9 @@ public class PatientAdmissionConfiguration : IEntityTypeConfiguration<PatientAdm
         builder.Property(x=>x.RoomName).IsUnicode().HasMaxLength(64);
         builder.Property(x=>x.Physician).IsUnicode().HasMaxLength(100).IsRequired();
         builder.Property(x=>x.AdmissionType).IsUnicode().HasMaxLength(32).IsRequired();
+        builder.Property(x=>x.AdmissionTypeName).HasMaxLength(100);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.AdmissionTypeGUID});
+        builder.HasOne(x=>x.AdmissionTypeReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.AdmissionTypeGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
         builder.Property(x=>x.Diagnosis).IsUnicode().HasMaxLength(500);
         builder.Property(x=>x.Insurance).IsUnicode().HasMaxLength(100);
         builder.Property(x=>x.BloodGroup).IsUnicode().HasMaxLength(8);

@@ -66,6 +66,7 @@ public static class HemoAdminPolicy
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/PhysicianLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/CareBedLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/InsuranceLookup"||
+           x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/AdmissionTypeLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/SupplySourceLookup"||
            x.Api.DownstreamPathTemplate=="/Identity/HemoMasterData/BankEquipmentLookup"));
     // Metadata inspection does not confer permission to execute or modify the listed API.

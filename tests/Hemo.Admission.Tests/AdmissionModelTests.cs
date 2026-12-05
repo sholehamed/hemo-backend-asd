@@ -137,6 +137,22 @@ public class AdmissionModelTests
         Assert.DoesNotContain("DROP COLUMN",sql);
     }
     [Fact]
+    public void AdmissionTypeCatalogUsesScopedOptionalReferenceAndPreservesLegacyCategory()
+    {
+        using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");
+        var entity=db.Model.FindEntityType(typeof(PatientAdmission))!;
+        var fk=Assert.Single(entity.GetForeignKeys(),x=>x.PrincipalEntityType.ClrType==typeof(HemoAdmissionType));
+        Assert.False(fk.IsRequired);
+        Assert.Equal(DeleteBehavior.Restrict,fk.DeleteBehavior);
+        Assert.Equal(new[]{"OrgLocationGUID","AdmissionTypeGUID"},fk.Properties.Select(x=>x.Name));
+        Assert.True(entity.FindProperty("AdmissionTypeName")!.IsNullable);
+        Assert.False(entity.FindProperty("AdmissionType")!.IsNullable);
+        var sql=db.GetService<IMigrator>().GenerateScript("20261206010000_LinkAdmissionPhysicianToUser","20261206020000_AddHemoAdmissionTypes");
+        Assert.Contains("CREATE TABLE [HemoAdmissionType]",sql);
+        Assert.DoesNotContain("UPDATE [PatientAdmission]",sql);
+        Assert.DoesNotContain("DROP COLUMN",sql);
+    }
+    [Fact]
     public void NewMigrationCanGenerateSql()
     {
         using var db=Context("Server=localhost;Database=HemoModelContract;Integrated Security=True;TrustServerCertificate=True");

@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Api_core.Queries;
 
@@ -34,15 +35,23 @@ public class
 {
     private readonly ApiService ApiService;
 
-    public ApiWithPaginationQueryHandler(ApiService ApiService)
+    private readonly UserRoleService roles;
+    public ApiWithPaginationQueryHandler(ApiService ApiService,UserRoleService roles)
     {
         this.ApiService = ApiService;
+        this.roles=roles;
     }
 
     public async Task<PaginatedList<ApiWithPaginationDTO>> Handle(ApiWithPaginationQuery request,
         CancellationToken cancellationToken)
     {
         IQueryable<Api> queryable = ApiService.Table;
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(ApiService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"SubSystem.Name","title","upstreamPathTemplate","apiTypeName","isPublic");
+            queryable=HemoAdminPolicy.InspectableApis(ApiService.db,actor);
+        }
         return await request.ToPaging(queryable, ApiService.mapper);
     }
 }

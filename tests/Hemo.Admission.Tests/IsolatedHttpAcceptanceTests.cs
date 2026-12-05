@@ -84,6 +84,9 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         }
         // CI builds Angular with this loopback-only, non-privileged port. Normal HTTP tests keep a dynamic port.
         builder.WebHost.ConfigureKestrel(o=>o.Listen(IPAddress.Loopback,browserEnabled?18002:0));
+        builder.Configuration["ExternalServices:Shahkar:Enabled"]="false";
+        builder.Configuration["ExternalServices:Sabtahval:Enabled"]="false";
+        builder.Configuration["ExternalServices:Sms:Enabled"]="false";
         builder.AddApplicationServices();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<Audit>();
@@ -120,22 +123,40 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
         new Web.Endpoints.Transfusion().Map(app);
         new Web.Endpoints.Hemovigilance().Map(app);
         new Web.Endpoints.HemoQuality().Map(app);
+        new Web.Endpoints.HemoMasterData().Map(app);
         new Web.Endpoints.HemoSession().Map(app);
         new Web.Endpoints.RoleAccess().Map(app);
+        new Web.Endpoints.Role().Map(app);
+        new Web.Endpoints.Menu().Map(app);
+        new Web.Endpoints.MenuApi().Map(app);
+        new Web.Endpoints.User().Map(app);
+        new Web.Endpoints.UserRole().Map(app);
+        new Web.Endpoints.UserInvite().Map(app);
+        new Web.Endpoints.OrgLocation().Map(app);
+        new Web.Endpoints.Api().Map(app);
+        new Web.Endpoints.SubSystem().Map(app);
+        new Web.Endpoints.OrgLocationType().Map(app);
         // Materialize real route metadata before any network request. The framework requires globally unique names.
         var endpoints=((IEndpointRouteBuilder)app).DataSources.SelectMany(s=>s.Endpoints).OfType<RouteEndpoint>().ToArray();
         var names=endpoints.Select(e=>e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName).Where(n=>n!=null).ToArray();
         Assert.Equal(names.Length,names.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(137,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
+        Assert.Equal(154,names.Count(n=>n!.StartsWith("HEMO.",StringComparison.Ordinal)));
         Assert.Equal(endpoints.Length,endpoints.SelectMany(e=>e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(m=>m+" "+e.RoutePattern.RawText)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         if(browserEnabled)
         {
-            // Only two read endpoints needed by the existing company layout, not the whole admin API.
-            app.MapGet("/Identity/Menu/MenuBindUserMenu",new Web.Endpoints.Menu().MenuBindUserMenu).RequireAuthorization();
-            app.MapGet("/Identity/UserRole/GetCurrentUserRoles",new Web.Endpoints.UserRole().GetCurrentUserRoles).RequireAuthorization();
+            // Original template endpoint groups are mapped above.
             app.MapFallback(async context=>
             {
-                if(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint"))
+                // The original Angular template uses /Identity/UserManagement/... as UI routes.
+                // Permit HTML navigation only to this explicitly tested page, never unknown API calls.
+                var uiNavigation=HttpMethods.IsGet(context.Request.Method)&&
+                    (string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Roles,StringComparison.OrdinalIgnoreCase)||
+                     string.Equals(context.Request.Path.Value,HemoAdminIamSeed.Users,StringComparison.OrdinalIgnoreCase)||
+                     string.Equals(context.Request.Path.Value,HemoAdminIamSeed.CreateUser,StringComparison.OrdinalIgnoreCase)||
+                     new[]{HemoAdminIamSeed.Invites,HemoAdminIamSeed.CreateInvite,HemoAdminIamSeed.Menus,HemoAdminIamSeed.Apis,HemoAdminIamSeed.MenuApis,HemoAdminIamSeed.Subsystems,HemoAdminIamSeed.Organizations,HemoAdminIamSeed.OrganizationTypes}
+                         .Contains(context.Request.Path.Value,StringComparer.OrdinalIgnoreCase))&&
+                    context.Request.Headers.Accept.ToString().Contains("text/html",StringComparison.OrdinalIgnoreCase);
+                if(!uiNavigation&&(context.Request.Path.StartsWithSegments("/Identity")||context.Request.Path.StartsWithSegments("/captchaendpoint")))
                 {context.Response.StatusCode=404;return;}
                 context.Response.ContentType="text/html; charset=utf-8";
                 await context.Response.SendFileAsync(Path.Combine(browserRoot!,"index.html"));
@@ -149,13 +170,16 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             {
                 var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 await db.Database.MigrateAsync();
-                var accounts=HemoDemoSeed.DemoAccounts(true,true,true,true,true).Append(HemoDemoSeed.DashboardManager);
+                var accounts=HemoDemoSeed.DemoAccounts(true,true,true,true,true).Append(HemoDemoSeed.DashboardManager).Append(HemoMasterDataDemoSeed.Admin);
                 var settings=accounts.ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
                 settings["HemoSeed:IncludeR02Pages"]="true";
                 settings["HemoSeed:IncludeDashboardSamples"]="true";
+                settings["HemoSeed:IncludeAdmin"]="true";
+                settings["HemoSeed:IncludeCareLocations"]="true";
+                settings["HemoSeed:IncludeReferenceCatalogs"]="true";
                 await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),CancellationToken.None);
                 var users=await db.UserRole.AsNoTracking().Include(x=>x.User).ToListAsync();
-                Assert.Equal(15,users.Count);
+                Assert.Equal(16,users.Count);
                 var service=scope.ServiceProvider.GetRequiredService<UserService>();
                 foreach(var u in users)
                 {
@@ -502,10 +526,329 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Actor(manager);await Expect(await client.GetAsync(transferApi+"/Detail/"+transfer),HttpStatusCode.Forbidden);
             Actor(manager);await Expect(await client.GetAsync(admission+"/"+id),HttpStatusCode.Forbidden);
             await Expect(await client.GetAsync(requests+"/"+req),HttpStatusCode.Forbidden);
+            // R05 runs after the complete existing clinical workflow, with real JWT, API endpoints and SQL.
+            const string masterApi="/Identity/HemoMasterData",masterManager="hemo.admin";
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianList",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager,unknownKey:true);
+            await Expect(await client.GetAsync(masterApi+"/Capabilities"),HttpStatusCode.Unauthorized);
+            Actor(masterManager);
+            const string rolesApi="/Identity/Role",accessApi="/Identity/RoleAccess";
+            Actor("hemo.admission");
+            Assert.False((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Roles}))).GetBoolean());
+            await Expect(await client.GetAsync(rolesApi+"/RoleFindAllTree"),HttpStatusCode.Forbidden);
+            Actor(masterManager,unknownKey:true);
+            await Expect(await client.GetAsync(rolesApi+"/RoleFindAllTree"),HttpStatusCode.Unauthorized);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Roles}))).GetBoolean());
+            var tree=await Json(await client.GetAsync(rolesApi+"/RoleFindAllTree"));
+            Assert.Contains(tree.EnumerateArray(),x=>x.GetProperty("label").GetString()!.Contains("پذیرش"));
+            Assert.DoesNotContain(tree.EnumerateArray(),x=>x.GetProperty("label").GetString()=="Admin");
+            Guid clinicalMenu,clinicalApi,iamMenu,iamApi,rootRole;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var entry=await db.MenuApi.Include(x=>x.Menu).Include(x=>x.Api).FirstAsync(x=>x.Menu.routerLink=="/admission"&&x.Api.DownstreamPathTemplate=="/Identity/PatientAdmission/Stats");
+                clinicalMenu=entry.MenuGUID;clinicalApi=entry.ApiGUID;
+                var iam=await db.MenuApi.Include(x=>x.Menu).FirstAsync(x=>x.Menu.routerLink==HemoAdminIamSeed.Roles);
+                iamMenu=iam.MenuGUID;iamApi=iam.ApiGUID;
+                rootRole=await db.Role.Where(x=>x.Gkey==1).Select(x=>x.GUID).SingleAsync();
+            }
+            await Expect(await client.GetAsync(rolesApi+"/"+rootRole),HttpStatusCode.Forbidden);
+            var newRole=(await Json(await client.PostAsJsonAsync(rolesApi,new{name="Synthetic IAM role"}),HttpStatusCode.Created)).GetGuid();
+            Assert.Equal("Synthetic IAM role",(await Json(await client.GetAsync(rolesApi+"/"+newRole))).GetProperty("name").GetString());
+            await Expect(await client.PutAsJsonAsync(rolesApi,new{guid=newRole,name="Synthetic IAM renamed"}),HttpStatusCode.NoContent);
+            var choices=await Json(await client.GetAsync("/Identity/MenuApi/BindByMenu/"+clinicalMenu));
+            Assert.Contains(choices.EnumerateArray(),x=>x.GetProperty("apiGUID").GetGuid()==clinicalApi);
+            Assert.Empty((await Json(await client.GetAsync("/Identity/MenuApi/BindByMenu/"+iamMenu))).EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=iamMenu,apiGUID=new[]{iamApi}}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=clinicalMenu,apiGUID=new Guid?[]{null}}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(accessApi,new{roleGUID=newRole,menuGUID=clinicalMenu,apiGUID=new[]{clinicalApi}}),HttpStatusCode.Created);
+            Guid newGrant;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                newGrant=await db.RoleAccess.Where(x=>x.RoleGUID==newRole&&x.MenuGUID==clinicalMenu&&x.ApiGUID==clinicalApi).Select(x=>x.GUID).SingleAsync();
+            }
+            await Expect(await client.PostAsJsonAsync(admission+"/Stats",new{}),HttpStatusCode.Forbidden);
+
+            // Real template staff provisioning, with all external services disabled.
+            const string usersApi="/Identity/User",assignApi="/Identity/UserRole";
+            var staffPassword="T!"+Guid.NewGuid().ToString("N");
+            var staffInput=new{username="r06.synthetic.staff",password=staffPassword,firstName="Synthetic",lastName="Staff",mobile="09120000000",nationalcode="0000000000"};
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Users}))).GetBoolean());
+            var staff=(await Json(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(usersApi,staffInput),HttpStatusCode.BadRequest);
+            Guid facility,adminRole,rootOrg;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);
+                Assert.Equal(UserService.HashPassword(staff,staffPassword),u.Password);
+                Assert.True(u.ForceChangePassword);Assert.False(u.MobileIsConfirm);
+                Assert.False(await db.UserRole.AnyAsync(r=>r.UserGUID==staff));
+                Assert.False(await db.OrgLocation.AnyAsync(o=>o.UserGUID==staff));
+                var current=await db.UserRole.SingleAsync(r=>r.UserGUID==actors[masterManager].User);
+                facility=current.OrgLocationGUID;adminRole=current.RoleGUID;
+                // The demo facility can itself be Gkey=1. Use a distinct synthetic organization.
+                var foreignOrg=new OrgLocation{Name="Synthetic external facility R06"};
+                db.OrgLocation.Add(foreignOrg);await db.SaveChangesAsync();
+                rootOrg=foreignOrg.GUID;
+                Assert.Empty(await Application.Core.User_core.Commands.UserLogin.HemoLoginContext.EligibleRoles(db,staff,DateTime.Now).ToListAsync());
+            }
+            var userList=await Json(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(userList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==staff);
+            Assert.DoesNotContain(userList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==actors[masterManager].User);
+            Assert.Equal("r06.synthetic.staff",(await Json(await client.GetAsync(usersApi+"/"+staff))).GetProperty("username").GetString());
+            await Expect(await client.GetAsync(usersApi+"/"+actors[masterManager].User),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(usersApi,new{guid=staff,username=staffInput.username,firstName="Synthetic",lastName="Edited staff",password2="*********",mobile=staffInput.mobile,nationalcode=staffInput.nationalcode}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserBlockUser",new{guid=staff,blocked=true}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserBlockUser",new{guid=staff,blocked=false}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserLockUser",new{guid=staff,locked=true}),HttpStatusCode.NoContent);
+            await Expect(await client.PutAsJsonAsync(usersApi+"/UserLockUser",new{guid=staff,locked=false}),HttpStatusCode.NoContent);
+            var orgChoices=await Json(await client.PostAsJsonAsync("/Identity/OrgLocation/SimpleBindPaging",new{pageNumber=1,pageSize=20,filters=Array.Empty<object>()}));
+            Assert.Equal(facility,Assert.Single(orgChoices.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            var expiration=DateTime.Now.AddYears(1);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=rootRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=adminRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=rootOrg,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=actors[masterManager].User,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            var assignmentId=(await Json(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.BadRequest);
+            var assignmentPage=await Json(await client.PostAsJsonAsync(assignApi+"/BindPaging",new{userID=staff,pageNumber=1,pageSize=20,filters=Array.Empty<object>()}));
+            Assert.Equal(assignmentId,Assert.Single(assignmentPage.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            Assert.Equal(newRole,(await Json(await client.GetAsync(assignApi+"/"+assignmentId))).GetProperty("roleGUID").GetGuid());
+            await Expect(await client.PutAsJsonAsync(assignApi,new{guid=assignmentId,userGUID=staff,roleGUID=adminRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(assignApi,new{guid=assignmentId,userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration.AddDays(1)}),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync(assignApi+"/"+assignmentId),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var u=await db.User.SingleAsync(x=>x.GUID==staff);
+                Assert.Equal(Application.Core.MasterData_core.HemoAdminPolicy.AssignedUserMarker(facility),u.ConvertID);
+                Assert.Empty(await Application.Core.User_core.Commands.UserLogin.HemoLoginContext.EligibleRoles(db,staff,DateTime.Now).ToListAsync());
+            }
+            var unassignedList=await Json(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(unassignedList.GetProperty("data").EnumerateArray(),u=>u.GetProperty("guid").GetGuid()==staff);
+            var reassignment=(await Json(await client.PostAsJsonAsync(assignApi,new{userGUID=staff,roleGUID=newRole,orgLocationGUID=facility,expireDate=expiration}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.DeleteAsync(assignApi+"/"+reassignment),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(usersApi+"/"+staff),HttpStatusCode.Forbidden);
+            var pending=(await Json(await client.PostAsJsonAsync(usersApi,new{username="r06.synthetic.pending",password=staffPassword,firstName="Synthetic",lastName="Pending"}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.DeleteAsync(usersApi+"/"+pending),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);
+            await Expect(await client.DeleteAsync(rolesApi+"/"+newRole),HttpStatusCode.NoContent);
+
+            // Scoped list requests must not expose non-projected entity properties.
+            await Expect(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(rolesApi+"/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi+"/BindPaging",new{userID=staff,sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            // Invitations: scope, explicit grants and recipient consent are independent of role assignment.
+            const string inviteApi="/Identity/UserInvite";
+            Actor("hemo.viewer");
+            Assert.False((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Invites}))).GetBoolean());
+            await Expect(await client.PostAsJsonAsync(inviteApi+"/BindPaging",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=HemoAdminIamSeed.Invites}))).GetBoolean());
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=masterManager}),HttpStatusCode.BadRequest);
+            var localInvite=(await Json(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Created)).GetGuid();
+            await Expect(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.BadRequest);
+            Guid foreignInvite;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var foreign=new UserInvite{UserGUID=staff,OrgLocationGUID=rootOrg,UserInfo=staffInput.username,OrgLocationAccepted=true};
+                db.UserInvite.Add(foreign);await db.SaveChangesAsync();foreignInvite=foreign.GUID;
+                Assert.False(await db.UserRole.AnyAsync(r=>r.UserGUID==staff));
+                Assert.Null((await db.UserInvite.SingleAsync(i=>i.GUID==localInvite)).UserAccepted);
+            }
+            var invites=await Json(await client.PostAsJsonAsync(inviteApi+"/BindPaging",new{pageNumber=1,pageSize=100,filters=Array.Empty<object>()}));
+            Assert.Contains(invites.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==localInvite);
+            Assert.DoesNotContain(invites.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==foreignInvite);
+            await Expect(await client.DeleteAsync(inviteApi+"/"+foreignInvite),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi,new{guid=localInvite,userGUID=staff,orgLocationGUID=facility,userAccepted=true,userInfo=staffInput.username}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=localInvite,userAccepted=true}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(accessApi+"/UpdateAccessFromOrglocation",new{roleGUID=rootRole,menuGUIDs=Array.Empty<Guid>(),orglocationPackageGUID=Guid.NewGuid()}),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync(inviteApi+"/"+localInvite),HttpStatusCode.NoContent);
+            var acceptedInvite=(await Json(await client.PostAsJsonAsync(inviteApi,new{userInfo=staffInput.username}),HttpStatusCode.Created)).GetGuid();
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var accepted=await db.UserInvite.SingleAsync(i=>i.GUID==acceptedInvite);accepted.UserAccepted=true;await db.SaveChangesAsync();
+            }
+            await Expect(await client.DeleteAsync(inviteApi+"/"+acceptedInvite),HttpStatusCode.Forbidden);
+
+            // The recipient can respond to their own approved invitation without a management grant.
+            Guid viewerInvite,unapprovedInvite;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var own=new UserInvite{UserGUID=actors["hemo.viewer"].User,OrgLocationGUID=facility,UserInfo="hemo.viewer",OrgLocationAccepted=true};
+                var unapproved=new UserInvite{UserGUID=actors["hemo.viewer"].User,OrgLocationGUID=rootOrg,UserInfo="hemo.viewer",OrgLocationAccepted=false};
+                db.UserInvite.AddRange(own,unapproved);await db.SaveChangesAsync();
+                viewerInvite=own.GUID;unapprovedInvite=unapproved.GUID;
+            }
+            Actor("hemo.viewer",unknownKey:true);
+            await Expect(await client.PostAsJsonAsync(inviteApi+"/BindCurrentUserInvites",new{}),HttpStatusCode.Unauthorized);
+            Actor("hemo.viewer");
+            var inbox=await Json(await client.PostAsJsonAsync(inviteApi+"/BindCurrentUserInvites",new{}));
+            Assert.Contains(inbox.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==viewerInvite);
+            Assert.DoesNotContain(inbox.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==unapprovedInvite);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=unapprovedInvite,userAccepted=true}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=viewerInvite,userAccepted=true}),HttpStatusCode.NoContent);
+            Actor(masterManager);
+
+            // Shared metadata is inspectable only within HEMO, never editable by a scoped Admin.
+            Guid outsideMenu,outsideApi,outsideLink,outsideSubsystem,outsideType,centerType;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var m=new Menu{label="Unrelated fixture R06",routerLink="/unrelated-r06",ShowInMenu=true,IsPublic=false};
+                var s=new SubSystem{Name="Unrelated subsystem R06",Host="127.0.0.1",Port=18003,Active=true};
+                db.Menu.Add(m);db.SubSystem.Add(s);await db.SaveChangesAsync();
+                var a=new Api{SubSystemGUID=s.GUID,APITypeName="get",DownstreamPathTemplate="/Identity/UnrelatedR06",UpstreamPathTemplate="/Identity/UnrelatedR06",Title="Unrelated API R06",Active=true,IsPublic=false};
+                db.Api.Add(a);await db.SaveChangesAsync();
+                var link=new MenuApi{MenuGUID=m.GUID,ApiGUID=a.GUID};
+                db.MenuApi.Add(link);
+                var t=new OrgLocationType{Name="External type R06"};var local=new OrgLocationType{Name="HEMO center type R06"};
+                db.OrgLocationType.AddRange(t,local);await db.SaveChangesAsync();
+                var center=await db.OrgLocation.SingleAsync(o=>o.GUID==facility);
+                center.OrgLocationTypeGUIO=local.GUID;await db.SaveChangesAsync();
+                outsideMenu=m.GUID;outsideApi=a.GUID;outsideLink=link.GUID;outsideSubsystem=s.GUID;outsideType=t.GUID;centerType=local.GUID;
+            }
+            var metadataPages=new (string Page,string Api,string Shape,Guid? Exclude)[]{
+                (HemoAdminIamSeed.Menus,"Menu","tree",outsideMenu),
+                (HemoAdminIamSeed.Apis,"Api","flat",outsideApi),
+                (HemoAdminIamSeed.MenuApis,"MenuApi","flat",outsideLink),
+                (HemoAdminIamSeed.Subsystems,"SubSystem","flat",outsideSubsystem),
+                (HemoAdminIamSeed.Organizations,"OrgLocation","tree",rootOrg),
+                (HemoAdminIamSeed.OrganizationTypes,"OrgLocationType","flat",outsideType)
+            };
+            var paging=new{pageNumber=1,pageSize=1000,filters=Array.Empty<object>()};
+            foreach(var entry in metadataPages)
+            {
+                Actor("hemo.viewer");
+                Assert.False((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=entry.Page}))).GetBoolean());
+                await Expect(await client.PostAsJsonAsync("/Identity/"+entry.Api+"/BindPaging",paging),HttpStatusCode.Forbidden);
+                Actor(masterManager);
+                Assert.True((await Json(await client.PostAsJsonAsync(accessApi+"/CheckPagePermission",new{Menu=entry.Page}))).GetBoolean());
+                var page=await Json(await client.PostAsJsonAsync("/Identity/"+entry.Api+"/BindPaging",paging));
+                var rows=page.GetProperty("data").EnumerateArray().Select(x=>entry.Shape=="tree"?x.GetProperty("data"):x).ToList();
+                Assert.NotEmpty(rows);
+                Assert.DoesNotContain(rows,x=>x.GetProperty("guid").GetGuid()==entry.Exclude);
+                if(entry.Api=="OrgLocation")Assert.Equal(facility,Assert.Single(rows).GetProperty("guid").GetGuid());
+                if(entry.Api=="OrgLocationType")Assert.Equal(centerType,Assert.Single(rows).GetProperty("guid").GetGuid());
+            }
+            // Scope also applies to direct child requests and property-path filters.
+            Assert.Empty((await Json(await client.PostAsJsonAsync("/Identity/Menu/BindPaging",new{pGUID=outsideMenu}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync("/Identity/Api/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync("/Identity/Api/BindPaging",new{filters=new[]{new{filterBy="Sensitive",value="x",operatorType="contains"}}}),HttpStatusCode.Forbidden);
+            foreach(var metadataTarget in new[]{("Menu",outsideMenu),("Api",outsideApi),("MenuApi",outsideLink),("SubSystem",outsideSubsystem),("OrgLocationType",outsideType)})
+                await Expect(await client.DeleteAsync("/Identity/"+metadataTarget.Item1+"/"+metadataTarget.Item2),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync("/Identity/Menu/UpdateMenuIsPublic",new{guid=outsideMenu}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync("/Identity/SubSystem/UpdateSubSystemIsActive",new{guid=outsideSubsystem,active=false}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync("/Identity/Api/UpateApiList",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.GetAsync("/Identity/OrgLocation/"+rootOrg),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync("/Identity/OrgLocation",new{guid=rootOrg,name="Forbidden"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync("/Identity/OrgLocation",new{name="Forbidden"}),HttpStatusCode.Forbidden);
+            await Expect(await client.DeleteAsync("/Identity/OrgLocation/"+facility),HttpStatusCode.Forbidden);
+            var currentCenter=await Json(await client.GetAsync("/Identity/OrgLocation/"+facility));
+            var centerName=currentCenter.GetProperty("name").GetString();
+            await Expect(await client.PutAsJsonAsync("/Identity/OrgLocation",new{guid=facility,name=centerName,address="Synthetic R06 center address"}),HttpStatusCode.NoContent);
+            Assert.Equal("Synthetic R06 center address",(await Json(await client.GetAsync("/Identity/OrgLocation/"+facility))).GetProperty("address").GetString());
+            var selectedRoles=await Json(await client.GetAsync(assignApi+"/GetCurrentUserRoles"));
+            Assert.Contains(selectedRoles.EnumerateArray(),r=>r.GetProperty("gkey").GetInt64()==actors[masterManager].Role&&r.GetProperty("scopedHemoAdmin").GetBoolean());
+            var masterCaps=await Json(await client.GetAsync(masterApi+"/Capabilities"));
+            Assert.True(masterCaps.GetProperty("physicianList").GetBoolean());
+            Assert.True(masterCaps.GetProperty("physicianEdit").GetBoolean());
+            Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu="/hemo/master-data/physicians"}))).GetBoolean());
+            await Expect(await client.PostAsJsonAsync(admission+"/BindPaging",new{}),HttpStatusCode.Forbidden);
+            var doctors=await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianList",new{search="DEMO-R05-DOCTOR",pageNumber=1,pageSize=20}));
+            var physician=Assert.Single(doctors.GetProperty("data").EnumerateArray());
+            Assert.True(physician.GetProperty("active").GetBoolean());Assert.True(physician.GetProperty("selectable").GetBoolean());
+            var physicianId=physician.GetProperty("guid").GetGuid();var doctorUser=physician.GetProperty("userGuid").GetGuid();
+            Assert.Equal(actors["hemo.doctor"].User,doctorUser);
+            var editProfile=new{guid=physicianId,medicalCouncilNumber="DEMO-R05-DOCTOR",specialty="Synthetic HTTP",active=false,version=physician.GetProperty("version").GetString()};
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianEdit",editProfile),HttpStatusCode.NoContent);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianEdit",editProfile),HttpStatusCode.BadRequest);
+            Actor("hemo.admission");
+            Assert.True((await Json(await client.GetAsync(admission+"/Capabilities"))).GetProperty("physicianLookup").GetBoolean());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianList",new{}),HttpStatusCode.Forbidden);
+            Assert.Empty((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-R05-INACTIVE",PhysicianUserGuid=doctorUser}),HttpStatusCode.BadRequest);
+            Actor(masterManager);
+            var inactiveProfile=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianList",new{active=false}))).GetProperty("data").EnumerateArray());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianEdit",new{guid=physicianId,medicalCouncilNumber="DEMO-R05-DOCTOR",specialty="Synthetic HTTP",active=true,version=inactiveProfile.GetProperty("version").GetString()}),HttpStatusCode.NoContent);
+            Actor("hemo.admission");
+            var selectedDoctor=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{search="DEMO-R05-DOCTOR"}))).GetProperty("data").EnumerateArray());
+            var linkedAdmission=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-R05-LINKED",Physician="untrusted label",PhysicianUserGuid=doctorUser}),HttpStatusCode.Created)).GetGuid();
+            var linkedDetail=await Json(await client.GetAsync(admission+"/"+linkedAdmission));
+            Assert.Equal(doctorUser,linkedDetail.GetProperty("physicianUserGuid").GetGuid());
+            Assert.Equal(selectedDoctor.GetProperty("name").GetString(),linkedDetail.GetProperty("physician").GetString());
+            Assert.Equal(JsonValueKind.Null,(await Json(await client.GetAsync(admission+"/"+id))).GetProperty("physicianUserGuid").ValueKind);
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}),HttpStatusCode.Forbidden);
+            Assert.False((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu="/hemo/master-data/physicians"}))).GetBoolean());
+            // R05 care catalog: real HTTP role boundaries and persisted snapshots.
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{}),HttpStatusCode.Forbidden);
+            Actor(masterManager);
+            Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.CarePath}))).GetBoolean());
+            var wardPage=await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}));
+            var wardId=Assert.Single(wardPage.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid();
+            var newRoom=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Room",name="Synthetic HTTP room",parentGuid=wardId}))).GetGuid();
+            var newBed=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Bed",name="Synthetic HTTP bed",parentGuid=newRoom}))).GetGuid();
+            Actor("hemo.admission");
+            var admissionCaps=await Json(await client.GetAsync(admission+"/Capabilities"));
+            Assert.True(admissionCaps.GetProperty("careBedLookup").GetBoolean());Assert.True(admissionCaps.GetProperty("locationHistory").GetBoolean());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Denied"}),HttpStatusCode.Forbidden);
+            var careChoice=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{roomGuid=newRoom}))).GetProperty("data").EnumerateArray());
+            Assert.Equal(newBed,careChoice.GetProperty("bedGuid").GetGuid());
+            var careId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-CARE",BedGuid=newBed}),HttpStatusCode.Created)).GetGuid();
+            var careDetail=await Json(await client.GetAsync(admission+"/"+careId));
+            Assert.Equal(newBed,careDetail.GetProperty("bedGuid").GetGuid());Assert.Equal("Synthetic HTTP room",careDetail.GetProperty("roomName").GetString());
+            var careHistory=await Json(await client.GetAsync(admission+"/"+careId+"/LocationHistory"));
+            Assert.Equal("Initial",Assert.Single(careHistory.GetProperty("data").EnumerateArray()).GetProperty("action").GetString());
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareBedLookup",new{}),HttpStatusCode.Forbidden);
+            await Json(await client.GetAsync(admission+"/"+careId+"/LocationHistory"));
+            Actor(masterManager);await Expect(await client.GetAsync(admission+"/"+careId+"/LocationHistory"),HttpStatusCode.Forbidden);
+            // R05 references: real HTTP grants, server-owned snapshots and existing equipment interlocks.
+            Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.ReferencePath}))).GetBoolean());
+            var refInsurance=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="Insurance"}))).GetProperty("data").EnumerateArray());
+            var insuranceId=refInsurance.GetProperty("guid").GetGuid();
+            var refSupply=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="SupplySource"}))).GetProperty("data").EnumerateArray());
+            var supplyId=refSupply.GetProperty("guid").GetGuid();
+            await Expect(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/BankEquipmentLookup",new{purpose="Receive"}),HttpStatusCode.Forbidden);
+            Actor("hemo.admission");
+            Assert.True((await Json(await client.GetAsync(admission+"/Capabilities"))).GetProperty("insuranceLookup").GetBoolean());
+            Assert.Equal(insuranceId,Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}))).GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogList",new{kind="Insurance"}),HttpStatusCode.Forbidden);
+            var insuredId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-INS",Insurance="Untrusted",InsuranceGuid=insuranceId}),HttpStatusCode.Created)).GetGuid();
+            var insuredDetail=await Json(await client.GetAsync(admission+"/"+insuredId));
+            Assert.Equal(insuranceId,insuredDetail.GetProperty("insuranceGuid").GetGuid());Assert.Equal("بیمه آموزشی R05",insuredDetail.GetProperty("insurance").GetString());
+            Actor("hemo.bloodbank");
+            var refCaps=await Json(await client.GetAsync(bankApi+"/Capabilities"));
+            Assert.True(refCaps.GetProperty("supplySourceLookup").GetBoolean());Assert.True(refCaps.GetProperty("receiveEquipmentLookup").GetBoolean());Assert.True(refCaps.GetProperty("temperatureEquipmentLookup").GetBoolean());
+            Assert.Equal(supplyId,Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/SupplySourceLookup",new{}))).GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            var refEquipment=(await Json(await client.PostAsJsonAsync(masterApi+"/BankEquipmentLookup",new{purpose="Receive",search="DEMO-ST07-FRIDGE"}))).GetProperty("data").EnumerateArray().Single();
+            var refEquipmentId=refEquipment.GetProperty("guid").GetGuid();
+            var referenceUnit=(await Json(await client.PostAsJsonAsync(bankApi+"/Receive",receive with{UnitCode="FIX-HTTP-REF",SupplySource="Untrusted",EquipmentCode="WRONG-CODE",SupplySourceGuid=supplyId,EquipmentGuid=refEquipmentId,ReceivedAt=DateTimeOffset.UtcNow.AddMinutes(-1),ExpiresAt=DateTimeOffset.UtcNow.AddDays(1)}),HttpStatusCode.Created)).GetGuid();
+            var referenceUnitDetail=Read<UnitDetail>(await Json(await client.GetAsync(bankApi+"/Unit/"+referenceUnit)));
+            Assert.Equal(supplyId,referenceUnitDetail.Unit.SupplySourceGuid);Assert.Equal("منبع تأمین آموزشی R05",referenceUnitDetail.Unit.SupplySource);
+            Assert.Equal(refEquipmentId,referenceUnitDetail.Unit.EquipmentGuid);Assert.Equal("DEMO-ST07-FRIDGE",referenceUnitDetail.Unit.EquipmentCode);
+            Actor("hemo.viewer");
+            await Expect(await client.PostAsJsonAsync(masterApi+"/InsuranceLookup",new{}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/SupplySourceLookup",new{}),HttpStatusCode.Forbidden);
             if(browserEnabled)
             {
                 // Pass ephemeral credentials through stdin only. Never write them to disk, command line or logs.
-                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer"}.ToDictionary(
+                var sessions=new[]{"hemo.dashboard.manager","hemo.admission","hemo.viewer","hemo.admin","hemo.bloodbank","hemo.nurse"}.ToDictionary(
                     name=>name,name=>new{token=Token(name),role=actors[name].Role});
                 using var browser=new Process{StartInfo=new ProcessStartInfo("node"){
                     UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}};

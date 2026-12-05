@@ -7,8 +7,11 @@ public class PatientAdmission : AuditedEntity
     public Guid OrgLocationGUID { get; set; }
     public string HISNumber { get; set; } = "";
     public string Ward { get; set; } = "";
-    public string BedNumber { get; set; } = "";
-    public string Physician { get; set; } = "";
+    public string BedNumber { get; set; } = ""; // Historical label, never joined for legacy reports.
+    public Guid? BedGUID { get; set; }
+    public string? RoomName { get; set; }
+    public string Physician { get; set; } = ""; // Historical display snapshot.
+    public Guid? PhysicianUserGUID { get; set; }
     public string AdmissionType { get; set; } = "Inpatient";
     public string? Diagnosis { get; set; }
     public string? Insurance { get; set; }
@@ -29,7 +32,11 @@ public class PatientAdmission : AuditedEntity
     public string? ClearanceNotes { get; set; }
     public DateTime? ClearanceReviewedAt { get; set; }
     public byte[] Version { get; set; } = Array.Empty<byte>();
+    public virtual HemoBed? Bed { get; set; }
+    public virtual HemoPhysicianProfile? PhysicianProfile { get; set; }
     public virtual Patient Patient { get; set; } = null!;
+    public Guid? InsuranceGUID { get; set; }
+    public virtual HemoInsurance? InsuranceReference { get; set; }
     public virtual OrgLocation OrgLocation { get; set; } = null!;
     public virtual ICollection<PatientAdmissionReview> Reviews { get; set; } = new List<PatientAdmissionReview>();
 }

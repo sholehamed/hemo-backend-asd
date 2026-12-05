@@ -35,6 +35,7 @@ public class PatientAdmission : EndpointGroupBase
         group.MapGet("{guid:guid}", FindPatientAdmission).WithName("HEMO.PatientAdmission.FindPatientAdmission");
         group.MapGet("FindPatient", FindPatientByIdentity).WithName("HEMO.PatientAdmission.FindPatientByIdentity");
         group.MapGet("{guid:guid}/History", GetPatientAdmissionHistory).WithName("HEMO.PatientAdmission.GetPatientAdmissionHistory");
+        group.MapGet("{guid:guid}/LocationHistory", GetLocationHistory).WithName("HEMO.PatientAdmission.LocationHistory");
         group.MapGet("{guid:guid}/Reviews", GetPatientAdmissionReviews).WithName("HEMO.PatientAdmission.GetPatientAdmissionReviews");
         group.MapPost("Stats", GetPatientAdmissionStats).WithName("HEMO.PatientAdmission.GetPatientAdmissionStats");
         group.MapPost("Review", ReviewPatientAdmission).WithName("HEMO.PatientAdmission.ReviewPatientAdmission");
@@ -47,6 +48,7 @@ public class PatientAdmission : EndpointGroupBase
     public async Task<Ok<AdmissionView>> FindPatientAdmission(ISender sender,Guid guid,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new PatientAdmissionFindByIdQuery(guid),ct));
     public async Task<Ok<PatientIdentityView?>> FindPatientByIdentity(ISender sender,string identificationType,string identificationNumber,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new PatientFindByIdentityQuery(identificationType,identificationNumber),ct));
     public async Task<Ok<List<AdmissionView>>> GetPatientAdmissionHistory(ISender sender,Guid guid,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new PatientAdmissionHistoryQuery(guid),ct));
+    public async Task<Ok<PaginatedList<AdmissionLocationEventView>>> GetLocationHistory(ISender sender,Guid guid,CancellationToken ct,int pageNumber=1,int pageSize=20)=>TypedResults.Ok(await sender.Send(new AdmissionLocationHistoryQuery(guid,pageNumber,pageSize),ct));
     public async Task<Ok<List<AdmissionReviewView>>> GetPatientAdmissionReviews(ISender sender,Guid guid,CancellationToken ct)=>TypedResults.Ok(await sender.Send(new PatientAdmissionReviewsQuery(guid),ct));
     public async Task<Ok<AdmissionStats>> GetPatientAdmissionStats(ISender sender,PatientAdmissionStatsQuery query,CancellationToken ct)=>TypedResults.Ok(await sender.Send(query,ct));
     public async Task<NoContent> ReviewPatientAdmission(ISender sender,ReviewAdmissionCommand command,CancellationToken ct){await sender.Send(command,ct);return TypedResults.NoContent();}

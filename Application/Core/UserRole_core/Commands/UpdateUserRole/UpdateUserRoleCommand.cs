@@ -1,6 +1,7 @@
 
 using Application.Common.Exceptions;
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.UserRole_core.Commands.UpdateUserRole;
 
@@ -43,7 +44,7 @@ public class UpdateUserRoleCommandHandler : IRequestHandler<UpdateUserRoleComman
 
     public async Task Handle(UpdateUserRoleCommand request, CancellationToken cancellationToken)
     {
-        //await RoleService.RoleIsValid(request.RoleGUID);
+        await RoleService.RoleIsValid(request.RoleGUID);
 
         UserRole? OldEntity = await UserRoleService.Table
             .FindAsync(request.GUID, cancellationToken);
@@ -52,6 +53,14 @@ public class UpdateUserRoleCommandHandler : IRequestHandler<UpdateUserRoleComman
 
         await RoleService.RoleIsValid(OldEntity.RoleGUID);
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(UserRoleService.db,userRoleInfo,cancellationToken))
+        {
+            if(OldEntity.UserGUID!=request.UserGUID||OldEntity.OrgLocationGUID!=userRoleInfo.OrgLocationGUID)
+                throw new ForbiddenAccessException();
+            await HemoAdminPolicy.RequireAssignment(UserRoleService.db,userRoleInfo,request.UserGUID,request.RoleGUID,request.OrgLocationGUID,cancellationToken);
+            if(request.ExpireDate<=DateTime.Now||await UserRoleService.Table.AnyAsync(r=>r.GUID!=request.GUID&&r.UserGUID==request.UserGUID&&r.RoleGUID==request.RoleGUID&&r.OrgLocationGUID==request.OrgLocationGUID,cancellationToken))
+                throw new ServiceExeption("نقش تکراری یا تاریخ انقضای نامعتبر است.");
+        }
         bool CheckHasAccessToChild = await OrgLocationService.HasAccessToChild(userRoleInfo.OrgLocationGUID, request.OrgLocationGUID);
         if (!CheckHasAccessToChild)
         {

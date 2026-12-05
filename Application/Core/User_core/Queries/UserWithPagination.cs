@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 using System;
 
 namespace Application.Core.User_core.Queries;
@@ -59,6 +60,11 @@ public class
             a.UserInvites.Any(
                 b => b.UserAccepted == true && b.OrgLocation.Path!="/1/" && userRoleInfo.OrgLocationPath.StartsWith(b.OrgLocation.Path))
         );
+        if(await HemoAdminPolicy.IsAdmin(UserService.db,userRoleInfo,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"username","firstName","lastName","mobile","email","nationalcode","blocked","locked");
+            queryable=HemoAdminPolicy.ManagedUsers(UserService.db,userRoleInfo);
+        }
         return await request.ToPaging(queryable, UserService.mapper);
     }
 }

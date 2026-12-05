@@ -1,3 +1,4 @@
+using Application.Core.MasterData_core;
 using Application.Common.Exceptions;
 using Application.Common.Models;
 using Application.Common.Utility.Security;
@@ -56,8 +57,19 @@ public class BankCommandHandler(BankBloodUnitService units,UserRoleService roles
         var code=BankValidation.Normalize(v.UnitCode);
         await using var tx=await Transaction(ct);
         if(await units.Table.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==user.OrgLocationGUID&&x.UnitCode==code,ct))throw Error("کد واحد قبلاً ثبت شده است.");
-        await Application.Core.Quality_core.EquipmentInterlock.Require(Db,user.OrgLocationGUID,BankValidation.Normalize(v.EquipmentCode),ct);
-        var u=new BankBloodUnit{OrgLocationGUID=user.OrgLocationGUID,UnitCode=code,ProductCode=v.ProductCode,BloodGroup=v.BloodGroup,BatchNumber=v.BatchNumber,SupplySource=v.SupplySource.Trim(),EquipmentCode=BankValidation.Normalize(v.EquipmentCode),ReceivedAt=v.ReceivedAt.UtcDateTime,ExpiresAt=v.ExpiresAt.UtcDateTime,Status=BankRules.ReceivedHold};
+        var supply=v.SupplySource;var equipmentCode=v.EquipmentCode;
+        if(v.SupplySourceGuid.HasValue)
+        {
+            if(!await MasterDataAccess.Can(roles,user,"post","/SupplySourceLookup",ct))throw new ForbiddenAccessException();
+            supply=await ReferenceDirectory.Supply(Db,user.OrgLocationGUID,v.SupplySourceGuid.Value,ct);
+        }
+        if(v.EquipmentGuid.HasValue)
+        {
+            if(!await MasterDataAccess.Can(roles,user,"post","/BankEquipmentLookup",ct))throw new ForbiddenAccessException();
+            equipmentCode=(await ReferenceDirectory.Equipment(Db,user.OrgLocationGUID,v.EquipmentGuid.Value,true,ct)).Code;
+        }
+        await Application.Core.Quality_core.EquipmentInterlock.Require(Db,user.OrgLocationGUID,BankValidation.Normalize(equipmentCode),ct);
+        var u=new BankBloodUnit{OrgLocationGUID=user.OrgLocationGUID,UnitCode=code,ProductCode=v.ProductCode,BloodGroup=v.BloodGroup,BatchNumber=v.BatchNumber,SupplySource=supply.Trim(),SupplySourceGUID=v.SupplySourceGuid,EquipmentCode=BankValidation.Normalize(equipmentCode),EquipmentGUID=v.EquipmentGuid,ReceivedAt=v.ReceivedAt.UtcDateTime,ExpiresAt=v.ExpiresAt.UtcDateTime,Status=BankRules.ReceivedHold};
         units.Table.Add(u);Event(u,user,"Receive","",null,v.Notes);await Save(ct);await tx.CommitAsync(ct);return u.GUID;
     }
     public async Task Handle(BankUnitActionCommand command,CancellationToken ct)
@@ -143,9 +155,15 @@ public class BankCommandHandler(BankBloodUnitService units,UserRoleService roles
     {
         var user=await BankAccess.Require(roles,auth,"post","/Temperature",ct);var v=command.Input;Validate(new TemperatureInputValidator(),v);
         var now=DateTime.UtcNow;if(v.MeasuredAt.UtcDateTime>now)throw Error("زمان اندازه‌گیری در آینده است.");
-        var code=BankValidation.Normalize(v.EquipmentCode);
         await using var tx=await Transaction(ct);
-        var log=new BankTemperatureLog{OrgLocationGUID=user.OrgLocationGUID,EquipmentCode=code,MeasuredAt=v.MeasuredAt.UtcDateTime,RecordedAt=now,Temperature=v.Temperature,Assessment=v.Assessment,Notes=v.Notes,ActorUserGUID=user.UserGuid,ActorRoleGUID=user.RoleGuid};
+        string code;
+        if(v.EquipmentGuid.HasValue)
+        {
+            if(!await MasterDataAccess.Can(roles,user,"post","/BankEquipmentLookup",ct))throw new ForbiddenAccessException();
+            code=(await ReferenceDirectory.Equipment(Db,user.OrgLocationGUID,v.EquipmentGuid.Value,false,ct)).Code;
+        }
+        else code=BankValidation.Normalize(v.EquipmentCode);
+        var log=new BankTemperatureLog{OrgLocationGUID=user.OrgLocationGUID,EquipmentCode=code,EquipmentGUID=v.EquipmentGuid,MeasuredAt=v.MeasuredAt.UtcDateTime,RecordedAt=now,Temperature=v.Temperature,Assessment=v.Assessment,Notes=v.Notes,ActorUserGUID=user.UserGuid,ActorRoleGUID=user.RoleGuid};
         Db.BankTemperatureLog.Add(log);
         // A reported concern is a conservative administrative hold, not an automated
         // clinical temperature assessment. Releasing the hold needs a new inspection.

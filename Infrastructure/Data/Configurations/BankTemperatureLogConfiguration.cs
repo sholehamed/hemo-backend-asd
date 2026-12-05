@@ -19,6 +19,8 @@ public class BankTemperatureLogConfiguration : IEntityTypeConfiguration<BankTemp
         builder.Property(x=>x.Notes).IsUnicode().HasMaxLength(2000);
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.EquipmentCode, x.MeasuredAt });
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.RecordedAt });
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.EquipmentGUID});
+        builder.HasOne(x=>x.EquipmentReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.EquipmentGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x=>x.OrgLocation).WithMany().HasForeignKey(x=>x.OrgLocationGUID).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -1,5 +1,6 @@
 
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.RoleAccess_core.Queries;
 
@@ -49,11 +50,13 @@ public class
 {
     private RoleAccessService RoleAccessService;
     private RoleService RoleService;
+    private readonly UserRoleService UserRoleService;
    
-    public RoleAccessWithPaginationQueryHandler(RoleAccessService roleAccessService, RoleService roleService)
+    public RoleAccessWithPaginationQueryHandler(RoleAccessService roleAccessService, RoleService roleService,UserRoleService userRoleService)
     {
         RoleAccessService = roleAccessService;
         RoleService = roleService;
+        UserRoleService = userRoleService;
     }
 
     public async Task<PaginatedList<RoleAccessWithPaginationDTO>> Handle(RoleAccessWithPaginationQuery request,
@@ -61,6 +64,9 @@ public class
     {
         await RoleService.RoleIsValid(request.RoleGUID);
         
+        var actor=await UserRoleService.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(RoleAccessService.db,actor,cancellationToken))
+            HemoAdminPolicy.RequireInspectionFields(request,"menuName","roleName","apiName","apiAddress","apiMethod","menu.label","role.Name","api.Title","api.UpstreamPathTemplate","api.APITypeName");
         IQueryable<RoleAccess> queryable = RoleAccessService.Table.Where(A=>A.RoleGUID==request.RoleGUID);
         return await request.ToPaging( queryable,RoleAccessService.mapper);
     }

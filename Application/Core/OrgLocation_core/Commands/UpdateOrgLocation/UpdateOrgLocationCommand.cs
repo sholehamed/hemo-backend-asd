@@ -1,4 +1,6 @@
 
+using Application.Core.MasterData_core;
+using Application.Common.Exceptions;
 namespace Application.Core.OrgLocation_core.Commands.UpdateOrgLocation;
 
 public record UpdateOrgLocationCommand : IRequest, IMapFrom<OrgLocation>
@@ -35,14 +37,21 @@ public class UpdateOrgLocationCommandHandler : IRequestHandler<UpdateOrgLocation
 {
     private OrgLocationService OrgLocationService;
 
-    public UpdateOrgLocationCommandHandler(OrgLocationService OrgLocationService)
+    private readonly UserRoleService roles;
+    public UpdateOrgLocationCommandHandler(OrgLocationService OrgLocationService,UserRoleService roles)
     {
         this.OrgLocationService = OrgLocationService;
+        this.roles=roles;
     }
 
     public async Task Handle(UpdateOrgLocationCommand request, CancellationToken cancellationToken)
     {
-        await OrgLocationService.OrgLocationIsValid(request.GUID);
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(roles.db,actor,cancellationToken))
+        {
+            if(request.GUID!=actor.OrgLocationGUID)throw new ForbiddenAccessException();
+        }
+        else await OrgLocationService.OrgLocationIsValid(request.GUID);
         
         OrgLocation? OldEntity = await OrgLocationService.Table
             .FindAsync(request.GUID, cancellationToken);

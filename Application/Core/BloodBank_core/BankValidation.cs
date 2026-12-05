@@ -11,7 +11,7 @@ public class ReceiveUnitValidator:AbstractValidator<ReceiveUnit>
 {
     public ReceiveUnitValidator(){
         RuleFor(x=>x.UnitCode).Must(x=>BankValidation.Code(x));RuleFor(x=>x.ProductCode).Must(x=>BloodRequestWorkflow.ProductCodes.Contains(x));RuleFor(x=>x.BloodGroup).Must(x=>BankRules.Groups.Contains(x));
-        RuleFor(x=>x.BatchNumber).MaximumLength(80);RuleFor(x=>x.SupplySource).NotEmpty().MaximumLength(200);RuleFor(x=>x.EquipmentCode).Must(x=>BankValidation.Code(x));
+        RuleFor(x=>x.BatchNumber).MaximumLength(80);RuleFor(x=>x.SupplySource).MaximumLength(200);RuleFor(x=>x.SupplySource).NotEmpty().When(x=>!x.SupplySourceGuid.HasValue);RuleFor(x=>x.SupplySourceGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);RuleFor(x=>x.EquipmentCode).MaximumLength(80);RuleFor(x=>x.EquipmentCode).Must(x=>BankValidation.Code(x)).When(x=>!x.EquipmentGuid.HasValue);RuleFor(x=>x.EquipmentGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);
         RuleFor(x=>x.ReceivedAt).NotEmpty();RuleFor(x=>x.ExpiresAt).GreaterThan(x=>x.ReceivedAt);RuleFor(x=>x.Notes).MaximumLength(2000);
     }
 }
@@ -40,7 +40,7 @@ public class LabInputValidator:AbstractValidator<LabInput>
 public class TemperatureInputValidator:AbstractValidator<TemperatureInput>
 {
     public TemperatureInputValidator(){
-        RuleFor(x=>x.EquipmentCode).Must(x=>BankValidation.Code(x));RuleFor(x=>x.MeasuredAt).NotEmpty();RuleFor(x=>x.Temperature).Must(x=>BankValidation.Temperature(x));RuleFor(x=>x.Assessment).Must(x=>BankRules.Assessments.Contains(x));RuleFor(x=>x.Notes).MaximumLength(2000);RuleFor(x=>x.Notes).NotEmpty().When(x=>x.Assessment!="Acceptable");
+        RuleFor(x=>x.EquipmentCode).MaximumLength(80);RuleFor(x=>x.EquipmentCode).Must(x=>BankValidation.Code(x)).When(x=>!x.EquipmentGuid.HasValue);RuleFor(x=>x.EquipmentGuid).Must(x=>!x.HasValue||x.Value!=Guid.Empty);RuleFor(x=>x.MeasuredAt).NotEmpty();RuleFor(x=>x.Temperature).Must(x=>BankValidation.Temperature(x));RuleFor(x=>x.Assessment).Must(x=>BankRules.Assessments.Contains(x));RuleFor(x=>x.Notes).MaximumLength(2000);RuleFor(x=>x.Notes).NotEmpty().When(x=>x.Assessment!="Acceptable");
     }
 }
 public class ReturnRequestInputValidator:AbstractValidator<ReturnRequestInput>

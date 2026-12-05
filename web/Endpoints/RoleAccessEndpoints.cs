@@ -16,7 +16,7 @@ public class RoleAccess : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(RoleAccessFindAll, "FindAll")
             .MapPost(GetRoleAccessWithPagination, "BindPaging")
             .MapPost(CreateRoleAccess)

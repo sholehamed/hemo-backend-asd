@@ -25,6 +25,10 @@ public class BankBloodUnitConfiguration : IEntityTypeConfiguration<BankBloodUnit
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.Status, x.ExpiresAt });
         builder.HasIndex(x=>new { x.BloodRequestGUID, x.Status });
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.EquipmentCode });
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.SupplySourceGUID});
+        builder.HasOne(x=>x.SupplySourceReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.SupplySourceGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.EquipmentGUID});
+        builder.HasOne(x=>x.EquipmentReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.EquipmentGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x=>x.OrgLocation).WithMany().HasForeignKey(x=>x.OrgLocationGUID).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x=>x.BloodRequest).WithMany().HasForeignKey(x=>x.BloodRequestGUID).OnDelete(DeleteBehavior.Restrict);
     }

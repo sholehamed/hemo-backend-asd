@@ -1,6 +1,7 @@
 
 using Application.Common.Exceptions;
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.UserRole_core.Queries;
 
@@ -64,6 +65,8 @@ public class
         await OrgLocationService.OrgLocationIsValid(Data.OrgLocationGUID,true);
         await RoleService.RoleIsValid(Data.RoleGUID);
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(UserRoleService.db,userRoleInfo,cancellationToken))
+            await HemoAdminPolicy.RequireAssignment(UserRoleService.db,userRoleInfo,Data.UserGUID,Data.RoleGUID,Data.OrgLocationGUID!.Value,cancellationToken);
         bool CheckHasAccessToChild = await OrgLocationService.HasAccessToChild(userRoleInfo.OrgLocationGUID, Data.OrgLocationGUID.Value);
         if (!CheckHasAccessToChild)
         {

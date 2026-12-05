@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 using System;
 
 namespace Application.Core.Role_core.Queries;
@@ -44,6 +45,8 @@ public class
 
         IQueryable<Role> queryable = RoleService.Table.Where(a => a.Path.StartsWith(userRoleInfo.RolePath) || userRoleInfo.OrgLocationGkey == 1).AsNoTracking();
 
+        var hemoAdmin=await HemoAdminPolicy.IsAdmin(RoleService.db,userRoleInfo,cancellationToken);
+        if(hemoAdmin)queryable=HemoAdminPolicy.AssignableRoles(RoleService.db,userRoleInfo).AsNoTracking();
         int MinRoleLevel = 0;
         try
         {
@@ -55,7 +58,7 @@ public class
 
         }
 
-        List<RoleFindAllTreeDTO> Data = await queryable.Where(a => a.Level == MinRoleLevel)
+        List<RoleFindAllTreeDTO> Data = await queryable.Where(a => hemoAdmin?!queryable.Any(p=>p.GUID==a.PRoleGUID):a.Level == MinRoleLevel)
             .ProjectTo<RoleFindAllTreeDTO>(RoleService.mapper.ConfigurationProvider).ToListAsync();
         foreach (var Item in Data)
         {

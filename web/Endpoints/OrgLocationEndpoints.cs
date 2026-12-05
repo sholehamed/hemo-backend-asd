@@ -13,7 +13,7 @@ public class OrgLocation : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(OrgLocationFindAll, "FindAll")
             .MapGet(FindAllChild, "FindAllChild")
             .MapGet(OrglocationTree, "OrglocationTree")

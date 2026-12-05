@@ -17,7 +17,7 @@ public class Menu : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(MenuBindUserMenu, "MenuBindUserMenu")
             .MapGet(MenuForAccess, "MenuForAccess/{OrglocationPackageGUID}/{RoleGUID}")
             .MapGet(MenuFindAll, "FindAll")

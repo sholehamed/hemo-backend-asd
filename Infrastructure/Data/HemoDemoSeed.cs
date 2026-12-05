@@ -201,9 +201,15 @@ public static class HemoDemoSeed
         var includeSamples=includeDeliverySamples||config.GetValue<bool>("HemoSeed:IncludeTransfusionSamples");
         var includeTransfusion=includeHv||includeSamples||config.GetValue<bool>("HemoSeed:IncludeTransfusion");
         var includeBank=includeTransfusion||config.GetValue<bool>("HemoSeed:IncludeBloodBank");
-        var includeRequests=includeBank||config.GetValue<bool>("HemoSeed:IncludeBloodRequests");
+        // Once provisioned, the HEMO Admin remains the master-data owner on repeated seeds.
+        var includeAdmin=config.GetValue<bool>("HemoSeed:IncludeAdmin")||await db.Role.AnyAsync(r=>r.ConvertID==Prefix+HemoMasterDataDemoSeed.Admin.Key&&r.OrgLocation!=null&&r.OrgLocation.ConvertID==Prefix+"Facility",ct);
+        var includeCareLocations=includeAdmin||config.GetValue<bool>("HemoSeed:IncludeCareLocations");
+        var includeReferences=includeAdmin||config.GetValue<bool>("HemoSeed:IncludeReferenceCatalogs");
+        var includeMasterData=includeReferences||includeCareLocations||config.GetValue<bool>("HemoSeed:IncludeMasterData");
+        var includeRequests=includeMasterData||includeBank||config.GetValue<bool>("HemoSeed:IncludeBloodRequests");
         var accounts=DemoAccounts(includeRequests,includeBank,includeTransfusion,includeHv,includeQuality);
         if(includeDashboardSamples||includeDashboardPages)accounts=[..accounts,DashboardManager];
+        if(includeMasterData)accounts=[..accounts,includeAdmin?HemoMasterDataDemoSeed.Admin:HemoMasterDataDemoSeed.Manager];
         var pending=new Dictionary<string,string>();
         foreach(var account in accounts)
         {
@@ -365,6 +371,12 @@ public static class HemoDemoSeed
         if(includeQualitySamples)await HemoQualitySampleSeed.ApplyAsync(db,org.GUID,ct);
         if(includeDashboardPages)await HemoDashboardRouteSeed.ApplyAsync(db,apis,endpointMenus,accounts,ct);
         if(includeDashboardSamples)await HemoDashboardSampleSeed.ApplyAsync(db,org.GUID,ct);
+        if(includeMasterData)await HemoMasterDataDemoSeed.ApplyAsync(db,org.GUID,subsystem.GUID,ct,includeCareLocations,includeReferences,includeBank,includeAdmin);
+        if(includeAdmin)
+        {
+            var admin=await db.Role.SingleAsync(r=>r.ConvertID==Prefix+HemoMasterDataDemoSeed.Admin.Key&&r.OrgLocationGUID==org.GUID,ct);
+            await HemoAdminIamSeed.ApplyAsync(db,admin.GUID,subsystem.GUID,ct);
+        }
         await tx.CommitAsync(ct);
     }
 }

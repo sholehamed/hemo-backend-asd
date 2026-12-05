@@ -35,8 +35,15 @@ public interface  IApplicationDbContext
      public  DbSet<Whitelisting> Whitelisting { get; set;}
 
     
+    public DbSet<HemoInsurance> HemoInsurance { get; set; }
+    public DbSet<HemoSupplySource> HemoSupplySource { get; set; }
+    public DbSet<HemoWard> HemoWard { get; set; }
+    public DbSet<HemoRoom> HemoRoom { get; set; }
+    public DbSet<HemoBed> HemoBed { get; set; }
+    public DbSet<HemoPhysicianProfile> HemoPhysicianProfile { get; set; }
     public DbSet<Patient> Patient { get; set; }
     public DbSet<PatientAdmission> PatientAdmission { get; set; }
+    public DbSet<PatientAdmissionLocationEvent> PatientAdmissionLocationEvent { get; set; }
     public DbSet<PatientAdmissionReview> PatientAdmissionReview { get; set; }
 
     public DbSet<BloodRequest> BloodRequest { get; set; }

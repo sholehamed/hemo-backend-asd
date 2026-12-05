@@ -1,5 +1,6 @@
 using Application.Common.Exceptions;
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Role_core.Commands.DeleteRole;
 
@@ -32,6 +33,9 @@ public class DeleteRoleCommandHandler : IRequestHandler<DeleteRoleCommand>
             throw new ServiceExeption("خطای امنیتی رخ داده است");
         }
 
+        if(await HemoAdminPolicy.IsAdmin(RoleService.db,userRoleInfo,cancellationToken)&&
+            await RoleService.Table.AnyAsync(r=>r.Path.StartsWith(entity.Path)&&(r.OrgLocationGUID!=userRoleInfo.OrgLocationGUID||r.GUID==userRoleInfo.RoleGuid),cancellationToken))
+            throw new ForbiddenAccessException();
         List<Role> childs = RoleService.Table
             .Where(a => a.OrgLocationGUID == userRoleInfo.OrgLocationGUID && a.Path.StartsWith(entity.Path)).ToList();
        

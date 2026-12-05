@@ -16,6 +16,7 @@ public class PatientAdmissionConfiguration : IEntityTypeConfiguration<PatientAdm
         builder.Property(x=>x.HISNumber).IsUnicode().HasMaxLength(64).IsRequired();
         builder.Property(x=>x.Ward).IsUnicode().HasMaxLength(100).IsRequired();
         builder.Property(x=>x.BedNumber).IsUnicode().HasMaxLength(64).IsRequired();
+        builder.Property(x=>x.RoomName).IsUnicode().HasMaxLength(64);
         builder.Property(x=>x.Physician).IsUnicode().HasMaxLength(100).IsRequired();
         builder.Property(x=>x.AdmissionType).IsUnicode().HasMaxLength(32).IsRequired();
         builder.Property(x=>x.Diagnosis).IsUnicode().HasMaxLength(500);
@@ -29,10 +30,16 @@ public class PatientAdmissionConfiguration : IEntityTypeConfiguration<PatientAdm
         builder.Property(x=>x.ClearanceNotes).IsUnicode().HasMaxLength(2000);
         builder.Property(x=>x.Version).IsRowVersion();
         builder.HasIndex(x=>x.PatientGUID);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.BedGUID});
+        builder.HasOne(x=>x.Bed).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.BedGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.PhysicianUserGUID});
+        builder.HasOne(x=>x.PhysicianProfile).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.PhysicianUserGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.UserGUID}).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.HISNumber, x.IsDelete }).IsUnique();
         builder.HasIndex(x=>new { x.OrgLocationGUID, x.AdmittedAt });
         builder.HasIndex(x=>x.WristbandCode).IsUnique();
         builder.HasOne(x=>x.Patient).WithMany(x=>x.Admissions).HasForeignKey(x=>x.PatientGUID).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x=>new {x.OrgLocationGUID,x.InsuranceGUID});
+        builder.HasOne(x=>x.InsuranceReference).WithMany().HasForeignKey(x=>new {x.OrgLocationGUID,x.InsuranceGUID}).HasPrincipalKey(x=>new {x.OrgLocationGUID,x.GUID}).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x=>x.OrgLocation).WithMany().HasForeignKey(x=>x.OrgLocationGUID).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -1,4 +1,6 @@
 
+using Application.Core.MasterData_core;
+using Application.Common.Exceptions;
 namespace Application.Core.OrgLocation_core.Queries;
 
 public record OrgLocationFindByIdQuery(Guid GUID) : IRequest<OrgLocationFindByIdDTO>;
@@ -40,15 +42,22 @@ public class
 {
     private OrgLocationService OrgLocationService;
 
-    public OrgLocationFindByIdQueryHandler(OrgLocationService OrgLocationService)
+    private readonly UserRoleService roles;
+    public OrgLocationFindByIdQueryHandler(OrgLocationService OrgLocationService,UserRoleService roles)
     {
         this.OrgLocationService = OrgLocationService;
+        this.roles=roles;
     }
 
     public async Task<OrgLocationFindByIdDTO> Handle(OrgLocationFindByIdQuery request,
         CancellationToken cancellationToken)
     {
-        await OrgLocationService.OrgLocationIsValid(request.GUID);
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(roles.db,actor,cancellationToken))
+        {
+            if(request.GUID!=actor.OrgLocationGUID)throw new ForbiddenAccessException();
+        }
+        else await OrgLocationService.OrgLocationIsValid(request.GUID);
         
         OrgLocationFindByIdDTO? Data = OrgLocationService.Table.AsNoTracking().Where(a=>a.GUID==request.GUID)
             .ProjectTo<OrgLocationFindByIdDTO>(OrgLocationService.mapper.ConfigurationProvider).FirstOrDefault();

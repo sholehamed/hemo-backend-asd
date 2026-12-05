@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 using FluentFTP.Helpers;
 using System;
 
@@ -51,6 +52,13 @@ public class
         IQueryable<Role> queryable = RoleService.Table.Where(a =>
             a.OrgLocation.Path.StartsWith(userRoleInfo.OrgLocationPath)&&a.Path.StartsWith(userRoleInfo.RolePath));
 
+        var hemoAdmin=await HemoAdminPolicy.IsAdmin(RoleService.db,userRoleInfo,cancellationToken);
+        if(hemoAdmin)
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"name");
+            queryable=HemoAdminPolicy.ManagedRoles(RoleService.db,userRoleInfo);
+        }
+        var searchRoles=hemoAdmin?queryable:RoleService.db.Role.AsQueryable();
         int MinRoleLevel = 0;
         try
         {
@@ -69,7 +77,7 @@ public class
                 case "name":
                     {
                         queryable = queryable.Where(a =>
-                            RoleService.db.Role.Any((b => b.Path.StartsWith(a.Path) && b.Name.Contains(Filter.Value)))
+                            searchRoles.Any(b => b.Path.StartsWith(a.Path) && b.Name.Contains(Filter.Value))
                         );
                         break;
                     }
@@ -78,7 +86,7 @@ public class
 
         Guid ParentRoleGUID = request.PGUID ?? userRoleInfo.RoleGuid;
         PaginatedList<RoleWithPaginationDTO> data = await request.ToPaging(
-            queryable.Where(a => (!request.PGUID.HasValue && a.Level == MinRoleLevel) ||
+            queryable.Where(a => (!request.PGUID.HasValue && (hemoAdmin?!queryable.Any(p=>p.GUID==a.PRoleGUID):a.Level == MinRoleLevel)) ||
             (request.PGUID.HasValue && a.PRoleGUID == request.PGUID)
                                               ), RoleService.mapper,
             SkipPaging: (request.PGUID.HasValue), SkipFilter: true);

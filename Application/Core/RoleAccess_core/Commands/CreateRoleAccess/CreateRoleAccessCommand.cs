@@ -1,5 +1,6 @@
 using Application.Common.Exceptions;
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.RoleAccess_core.Commands.CreateRoleAccess;
 
@@ -39,10 +40,12 @@ public class CreateRoleAccessCommandHandler : IRequestHandler<CreateRoleAccessCo
         await RoleService.RoleIsValid(request.RoleGUID);
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
 
+        var hemoAdmin=await HemoAdminPolicy.IsAdmin(RoleAccessService.db,userRoleInfo,cancellationToken);
+        if(hemoAdmin)await HemoAdminPolicy.RequireDelegable(RoleAccessService.db,request.MenuGUID,request.ApiGUID,cancellationToken);
         foreach (var ApiGUID in request.ApiGUID)
         {
             RoleAccess? PRoleAccess = null;
-            if (!userRoleInfo.IsSuperAdmin)
+            if (!userRoleInfo.IsSuperAdmin&&!hemoAdmin)
             {
                 PRoleAccess =
                     RoleAccessService.Table.FirstOrDefault(a =>

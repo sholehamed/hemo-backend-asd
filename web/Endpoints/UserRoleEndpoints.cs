@@ -13,7 +13,7 @@ public class UserRole : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(UserRoleFindAll, "FindAll")
             .MapGet(GetCurrentUserRoles, "GetCurrentUserRoles")
             .MapPost(GetUserRoleWithPagination, "BindPaging")

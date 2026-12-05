@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.UserInvite_core.Queries;
 
@@ -48,6 +49,12 @@ public class
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
         IQueryable<UserInvite> queryable =
             UserInviteService.Table.Where(a =>userRoleInfo.IsSuperAdmin|| a.OrgLocation.Path.StartsWith(userRoleInfo.OrgLocationPath));
+        if(await HemoAdminPolicy.IsAdmin(UserInviteService.db,userRoleInfo,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"orgLocation.Name","userInfo");
+            var managed=HemoAdminPolicy.ManagedUsers(UserInviteService.db,userRoleInfo);
+            queryable=UserInviteService.Table.Where(i=>i.OrgLocationGUID==userRoleInfo.OrgLocationGUID&&managed.Any(u=>u.GUID==i.UserGUID));
+        }
         return await request.ToPaging(queryable, UserInviteService.mapper);
     }
 }

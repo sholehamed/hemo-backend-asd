@@ -14,7 +14,7 @@ public class UserInvite : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
-            //.RequireAuthorization()
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             .MapGet(UserInviteFindAll,"FindAll")
             .MapPost(GetUserInviteWithPagination,"BindPaging")
             .MapPost(UserInviteBindCurrentUserInvites,"BindCurrentUserInvites")

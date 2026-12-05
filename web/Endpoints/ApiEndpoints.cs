@@ -19,6 +19,7 @@ public class Api : EndpointGroupBase
     public override void Map(WebApplication app)
     {
         app.MapGroup(this)
+            .AddEndpointFilter<web.Infrastructure.HemoIamEndpointFilter>()
             //.RequireAuthorization()
             .MapGet(ApiFindAll, "FindAll")
             .MapGet(ApiLoadBySubsystem, "ApiLoadBySubsystem")

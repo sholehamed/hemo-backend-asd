@@ -1,5 +1,6 @@
 
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.OrgLocation_core.Queries;
 
@@ -73,6 +74,15 @@ public class
         UserRoleInfo userRoleInfo = await UserRoleService.GetUserRoleInfo();
         IQueryable<OrgLocation> queryable = OrgLocationService.Table.Where(a => a.Path.StartsWith(userRoleInfo.OrgLocationPath) && (userRoleInfo.OrgLocationGkey == 1 || a.Path != userRoleInfo.OrgLocationPath)); ;
 
+        if(await HemoAdminPolicy.IsAdmin(OrgLocationService.db,userRoleInfo,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"name","address","tell","fax","email","url");
+            // The current center is the root of this view, never other organizations or descendants.
+            var scoped=OrgLocationService.Table.Where(o=>o.GUID==userRoleInfo.OrgLocationGUID&&!request.PGUID.HasValue);
+            var result=await request.ToPaging(scoped,OrgLocationService.mapper);
+            foreach(var item in result.Data)item.Leaf=true;
+            return result;
+        }
         foreach (var Filter in request.Filters)
         {
             switch (Filter.FilterBy.ToLower())

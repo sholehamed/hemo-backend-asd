@@ -1,4 +1,5 @@
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.Menu_core.Queries;
 
@@ -51,9 +52,11 @@ public class
 {
     private readonly MenuService MenuService;
 
-    public MenuWithPaginationQueryHandler(MenuService MenuService)
+    private readonly UserRoleService roles;
+    public MenuWithPaginationQueryHandler(MenuService MenuService,UserRoleService roles)
     {
         this.MenuService = MenuService;
+        this.roles=roles;
     }
 
     public async Task<PaginatedList<MenuWithPaginationDTO>> Handle(MenuWithPaginationQuery request,
@@ -61,7 +64,14 @@ public class
     {
         
         IQueryable<Menu> queryable  = MenuService.Table;
+        var actor=await roles.GetUserRoleInfo();
+        if(await HemoAdminPolicy.IsAdmin(MenuService.db,actor,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"label","icon","routerLink","gorder","showInMenu","isPublic");
+            queryable=HemoAdminPolicy.InspectableMenus(MenuService.db,actor);
+        }
 
+        var searchable=queryable;
         foreach (var Filter in request.Filters)
         {
             switch (Filter.FilterBy)
@@ -69,21 +79,21 @@ public class
                 case "label":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.label.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.label.Contains(Filter.Value)))
                     );
                     break;
                 }
                 case "icon":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.icon.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.icon.Contains(Filter.Value)))
                     );
                     break;
                 }
                 case "routerLink":
                 {
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.routerLink.Contains(Filter.Value)))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.routerLink.Contains(Filter.Value)))
                     );
                     break;
                 }
@@ -91,7 +101,7 @@ public class
                 {
                     int gorder = int.Parse(Filter.Value);
                     queryable= queryable.Where(a => 
-                        MenuService.db.Menu.Any((b=>b.Path.StartsWith(a.Path)&&b.Gorder==gorder))
+                        searchable.Any((b=>b.Path.StartsWith(a.Path)&&b.Gorder==gorder))
                     );
                     break;
                 }

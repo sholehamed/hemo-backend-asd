@@ -12,5 +12,7 @@ public class BankTemperatureLog : AuditedEntity
     public string? Notes { get; set; }
     public Guid ActorUserGUID { get; set; }
     public Guid ActorRoleGUID { get; set; }
+    public Guid? EquipmentGUID { get; set; }
+    public virtual HemoEquipment? EquipmentReference { get; set; }
     public virtual OrgLocation OrgLocation { get; set; } = null!;
 }

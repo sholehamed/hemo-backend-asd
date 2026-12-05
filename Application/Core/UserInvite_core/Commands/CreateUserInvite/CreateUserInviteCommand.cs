@@ -1,5 +1,6 @@
 using Application.Common.Exceptions;
 using Application.Common.Models;
+using Application.Core.MasterData_core;
 
 namespace Application.Core.UserInvite_core.Commands.CreateUserInvite;
 
@@ -28,19 +29,22 @@ public class CreateUserInviteCommandHandler : IRequestHandler<CreateUserInviteCo
 
     public async Task<Guid> Handle(CreateUserInviteCommand request, CancellationToken cancellationToken)
     {
+        if(string.IsNullOrWhiteSpace(request.UserInfo))throw new ServiceExeption("کاربر یافت نشد.");
         string UserInfo = request.UserInfo.Trim().ToLower();
-        User? user = UserInviteService.db.User.FirstOrDefault(a =>
+        UserRoleInfo UserRoleInfo = await UserRoleService.GetUserRoleInfo();
+        var candidates=UserInviteService.db.User.AsQueryable();
+        if(await HemoAdminPolicy.IsAdmin(UserInviteService.db,UserRoleInfo,cancellationToken))
+            candidates=HemoAdminPolicy.ManagedUsers(UserInviteService.db,UserRoleInfo).Where(u=>!u.Blocked&&!u.Locked);
+        User? user = await candidates.FirstOrDefaultAsync(a =>
             a.Email == UserInfo ||
             a.Username == UserInfo ||
-            a.Mobile == UserInfo
+            a.Mobile == UserInfo,cancellationToken
         );
 
         if (user == null)
         {
             throw new ServiceExeption("کاربر یافت نشد.");
         }
-
-        UserRoleInfo UserRoleInfo = await UserRoleService.GetUserRoleInfo();
 
         bool UserInviteExist = UserInviteService.Table.Any(a =>
             a.UserGUID == user.GUID &&

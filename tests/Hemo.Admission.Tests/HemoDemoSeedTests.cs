@@ -69,6 +69,158 @@ public class HemoDemoSeedTests
     }
 
     [Fact]
+    [Trait("Category","SqlServer")]
+    public async Task MasterDataSeedIsOptInRepeatableAndIsolatesManagementGrants()
+    {
+        var connection=Environment.GetEnvironmentVariable("HEMO_TEST_SQL");Assert.False(string.IsNullOrWhiteSpace(connection));
+        var cs=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection){InitialCatalog="Hemo_R05_"+Guid.NewGuid().ToString("N")};
+        var auth=new AuthService(new HttpContextAccessor());
+        var options=new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlServer(cs.ConnectionString)
+            .AddInterceptors(new Audit(),new DispatchDomainEventsInterceptor(null!)).Options;
+        await using var db=new ApplicationDbContext(options,auth);var ct=CancellationToken.None;
+        try
+        {
+            await db.Database.MigrateAsync(ct);
+            var accounts=HemoDemoSeed.DemoAccounts(true,false);
+            var settings=accounts.Append(HemoMasterDataDemoSeed.Manager).ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
+            settings["HemoSeed:IncludeBloodRequests"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);
+            Assert.Empty(await db.HemoPhysicianProfile.ToListAsync(ct));
+            Assert.Empty(await db.HemoWard.ToListAsync(ct));
+            Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.Path,ct));
+            var before=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeMasterData"]="true";
+            var cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var doctor=await db.User.SingleAsync(x=>x.Username=="hemo.doctor",ct);
+            var p=Assert.Single(await db.HemoPhysicianProfile.ToListAsync(ct));Assert.Equal(doctor.GUID,p.UserGUID);
+            Assert.Equal("DEMO-R05-DOCTOR",p.MedicalCouncilNumber);
+            var manager=await db.User.SingleAsync(x=>x.Username==HemoMasterDataDemoSeed.Manager.Username,ct);
+            var assignment=Assert.Single(await HemoLoginContext.EligibleRoles(db,manager.GUID,DateTime.Now).ToListAsync(ct));
+            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==assignment.RoleGUID).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(6,grants.Count);
+            Assert.All(grants,x=>{Assert.NotNull(x.ApiGUID);Assert.StartsWith("/Identity/HemoMasterData/",x.Api!.DownstreamPathTemplate);});
+            var added=await db.RoleAccess.Where(x=>x.Menu.routerLink==HemoMasterDataDemoSeed.LookupMenuPath).Include(x=>x.Role).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(4,added.Count);
+            Assert.All(added,x=>{Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor"});Assert.Contains(x.Api!.DownstreamPathTemplate,new[]{"/Identity/HemoMasterData/Capabilities","/Identity/HemoMasterData/PhysicianLookup"});});
+            Assert.True(before.SetEquals(await db.RoleAccess.Where(x=>x.Menu.routerLink!=HemoMasterDataDemoSeed.Path&&x.Menu.routerLink!=HemoMasterDataDemoSeed.LookupMenuPath).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            p.Active=false;await db.SaveChangesAsync(ct);
+            var count=await db.RoleAccess.CountAsync(ct);var users=await db.User.CountAsync(ct);
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
+            Assert.False(Assert.Single(await db.HemoPhysicianProfile.ToListAsync(ct)).Active);
+            Assert.Empty(await db.HemoWard.ToListAsync(ct));
+            var priorGrants=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeCareLocations"]="true";
+            cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var ward=Assert.Single(await db.HemoWard.ToListAsync(ct));var room=Assert.Single(await db.HemoRoom.ToListAsync(ct));
+            Assert.Equal(ward.GUID,room.WardGUID);
+            var beds=await db.HemoBed.ToListAsync(ct);Assert.Equal(2,beds.Count);
+            Assert.All(beds,b=>Assert.Equal(room.GUID,b.RoomGUID));
+            var newPaths=new[]{HemoMasterDataDemoSeed.CarePath,HemoMasterDataDemoSeed.CareLookupPath,HemoMasterDataDemoSeed.LocationHistoryPath};
+            Assert.True(priorGrants.SetEquals(await db.RoleAccess.Where(x=>!newPaths.Contains(x.Menu.routerLink)).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            var careGrants=await db.RoleAccess.Where(x=>newPaths.Contains(x.Menu.routerLink)).Include(x=>x.Api).Include(x=>x.Role).ToListAsync(ct);
+            Assert.Equal(9,careGrants.Count);
+            Assert.All(careGrants.Where(x=>x.MenuGUID==db.Menu.Single(m=>m.routerLink==HemoMasterDataDemoSeed.CarePath).GUID),x=>Assert.Equal(assignment.RoleGUID,x.RoleGUID));
+            Assert.All(careGrants.Where(x=>x.Api!.DownstreamPathTemplate.EndsWith("/CareBedLookup")),x=>Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor"}));
+            Assert.All(careGrants.Where(x=>x.Api!.DownstreamPathTemplate.EndsWith("/LocationHistory")),x=>Assert.Contains(x.Role.ConvertID,new[]{"HEMO-DEMO-ST02:Admission","HEMO-DEMO-ST02:Supervisor","HEMO-DEMO-ST02:Viewer"}));
+            ward.Active=false;ward.Name="Renamed fixture";await db.SaveChangesAsync(ct);
+            count=await db.RoleAccess.CountAsync(ct);await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));
+            Assert.Equal("Renamed fixture",Assert.Single(await db.HemoWard.ToListAsync(ct)).Name);
+            Assert.False(Assert.Single(await db.HemoWard.ToListAsync(ct)).Active);
+            Assert.Equal(2,await db.HemoBed.CountAsync(ct));
+            Assert.Empty(await db.PatientAdmission.ToListAsync(ct));
+            Assert.Empty(await db.PatientAdmissionLocationEvent.ToListAsync(ct));
+            Assert.Empty(await db.HemoInsurance.ToListAsync(ct));Assert.Empty(await db.HemoSupplySource.ToListAsync(ct));
+            var beforeRefs=(await db.RoleAccess.Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeReferenceCatalogs"]="true";
+            cfg=new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            var insurance=Assert.Single(await db.HemoInsurance.ToListAsync(ct));
+            Assert.Equal("بیمه آموزشی R05",insurance.Name);
+            Assert.Equal("منبع تأمین آموزشی R05",Assert.Single(await db.HemoSupplySource.ToListAsync(ct)).Name);
+            var refs=new[]{HemoMasterDataDemoSeed.ReferencePath,HemoMasterDataDemoSeed.InsuranceLookupPath};
+            Assert.True(beforeRefs.SetEquals(await db.RoleAccess.Where(x=>!refs.Contains(x.Menu.routerLink)).Select(x=>new{x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            Assert.Equal(6,await db.RoleAccess.CountAsync(x=>refs.Contains(x.Menu.routerLink),ct));
+            Assert.False(await db.Menu.AnyAsync(x=>x.routerLink==HemoMasterDataDemoSeed.BankReferenceLookupPath,ct));
+            insurance.Name="Renamed insurance";insurance.Active=false;await db.SaveChangesAsync(ct);
+            count=await db.RoleAccess.CountAsync(ct);await HemoDemoSeed.ApplyAsync(db,cfg,ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));
+            Assert.False(Assert.Single(await db.HemoInsurance.ToListAsync(ct)).Active);
+            Assert.Equal("Renamed insurance",Assert.Single(await db.HemoInsurance.ToListAsync(ct)).Name);
+            Assert.Empty(await db.BankBloodUnit.ToListAsync(ct));
+        }
+        finally{await db.Database.EnsureDeletedAsync(ct);}
+    }
+
+    [Fact]
+    [Trait("Category","SqlServer")]
+    public async Task AdminOptInTransfersOnlySeedManagementGrantsAndPreservesLegacyAccounts()
+    {
+        var connection=Environment.GetEnvironmentVariable("HEMO_TEST_SQL");Assert.False(string.IsNullOrWhiteSpace(connection));
+        var cs=new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection){InitialCatalog="Hemo_R06_"+Guid.NewGuid().ToString("N")};
+        var auth=new AuthService(new HttpContextAccessor());
+        var options=new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlServer(cs.ConnectionString)
+            .AddInterceptors(new Audit(),new DispatchDomainEventsInterceptor(null!)).Options;
+        await using var db=new ApplicationDbContext(options,auth);var ct=CancellationToken.None;
+        try
+        {
+            await db.Database.MigrateAsync(ct);
+            var settings=HemoDemoSeed.DemoAccounts(true,true).Append(HemoMasterDataDemoSeed.Manager).Append(HemoMasterDataDemoSeed.Admin)
+                .ToDictionary(a=>"HemoSeed:Passwords:"+a.Key,a=>(string?)("T!"+Guid.NewGuid().ToString("N")));
+            settings["HemoSeed:IncludeBloodBank"]="true";
+            settings["HemoSeed:IncludeCareLocations"]="true";
+            settings["HemoSeed:IncludeReferenceCatalogs"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);
+            db.ChangeTracker.Clear();
+            Assert.False(await db.User.AnyAsync(x=>x.Username=="hemo.admin",ct));
+            var legacy=await db.Role.SingleAsync(x=>x.ConvertID=="HEMO-DEMO-ST02:MasterDataManager",ct);
+            var legacyUser=await db.User.SingleAsync(x=>x.Username==HemoMasterDataDemoSeed.Manager.Username,ct);
+            var legacyPassword=legacyUser.Password;
+            var oldGrants=await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).Select(x=>x.GUID).ToListAsync(ct);
+            Assert.Equal(14,oldGrants.Count);
+            var others=(await db.RoleAccess.Where(x=>x.RoleGUID!=legacy.GUID).Select(x=>new{x.GUID,x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)).ToHashSet();
+            settings["HemoSeed:IncludeAdmin"]="true";
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);db.ChangeTracker.Clear();
+            var admin=await db.Role.SingleAsync(x=>x.ConvertID=="HEMO-DEMO-ST02:Admin",ct);
+            Assert.Equal("Admin",admin.Name);Assert.True(admin.Gkey>2);Assert.Equal(legacy.OrgLocationGUID,admin.OrgLocationGUID);
+            var user=await db.User.SingleAsync(x=>x.Username=="hemo.admin",ct);
+            Assert.Equal(UserService.HashPassword(user.GUID,settings["HemoSeed:Passwords:Admin"]!),user.Password);
+            var assignment=Assert.Single(await HemoLoginContext.EligibleRoles(db,user.GUID,DateTime.Now).ToListAsync(ct));
+            Assert.Equal(admin.GUID,assignment.RoleGUID);
+            Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
+            var grants=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&x.Menu.routerLink!.StartsWith("/hemo/master-data/")).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            var iam=await db.RoleAccess.Where(x=>x.RoleGUID==admin.GUID&&(x.Menu.routerLink!.StartsWith("/Identity/UserManagement/")||x.Menu.routerLink.StartsWith("/Identity/SystemSetting/")||x.Menu.routerLink.StartsWith("/Identity/Organization/"))).Include(x=>x.Menu).Include(x=>x.Api).ToListAsync(ct);
+            Assert.Equal(HemoAdminIamSeed.Pages.Sum(p=>p.Apis.Length),iam.Count);
+            Assert.All(iam,x=>{Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);});
+            Assert.Equal(grants.Count+iam.Count,await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
+            var actor=new Application.Common.Models.UserRoleInfo{RoleGuid=admin.GUID,OrgLocationGUID=admin.OrgLocationGUID!.Value};
+            Assert.True(await Application.Core.MasterData_core.HemoAdminPolicy.IsAdmin(db,actor,ct));
+            Assert.False(await Application.Core.MasterData_core.HemoAdminPolicy.ManagedRoles(db,actor).AnyAsync(r=>r.Gkey<=2||r.GUID==admin.GUID,ct));
+            var delegation=await Application.Core.MasterData_core.HemoAdminPolicy.DelegableApis(db).FirstAsync(ct);
+            await Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,delegation.MenuGUID,new Guid?[]{delegation.ApiGUID},ct);
+            await Assert.ThrowsAsync<Application.Common.Exceptions.ForbiddenAccessException>(()=>Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,delegation.MenuGUID,new Guid?[]{null},ct));
+            await Assert.ThrowsAsync<Application.Common.Exceptions.ForbiddenAccessException>(()=>Application.Core.MasterData_core.HemoAdminPolicy.RequireDelegable(db,iam[0].MenuGUID,new[]{iam[0].ApiGUID},ct));
+            Assert.DoesNotContain(iam,x=>x.Api!.DownstreamPathTemplate.StartsWith("/Identity/BloodBank/"));
+            Assert.Equal(14,grants.Count);
+            Assert.True(oldGrants.ToHashSet().SetEquals(grants.Select(x=>x.GUID)));
+            Assert.All(grants,x=>{Assert.True(x.Menu.ShowInMenu);Assert.False(x.Menu.IsPublic);Assert.NotNull(x.ApiGUID);Assert.StartsWith("/Identity/HemoMasterData/",x.Api!.DownstreamPathTemplate);});
+            Assert.True(others.SetEquals(await db.RoleAccess.Where(x=>x.RoleGUID!=admin.GUID).Select(x=>new{x.GUID,x.RoleGUID,x.MenuGUID,x.ApiGUID}).ToListAsync(ct)));
+            Assert.Equal(legacyPassword,(await db.User.SingleAsync(x=>x.GUID==legacyUser.GUID,ct)).Password);
+            Assert.Empty(await HemoLoginContext.EligibleRoles(db,legacyUser.GUID,DateTime.Now).ToListAsync(ct));
+            var count=await db.RoleAccess.CountAsync(ct);var users=await db.User.CountAsync(ct);
+            settings.Remove("HemoSeed:IncludeAdmin");settings.Remove("HemoSeed:Passwords:Admin");
+            await HemoDemoSeed.ApplyAsync(db,new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),ct);db.ChangeTracker.Clear();
+            Assert.Equal(count,await db.RoleAccess.CountAsync(ct));Assert.Equal(users,await db.User.CountAsync(ct));
+            Assert.Equal(14+HemoAdminIamSeed.Pages.Sum(p=>p.Apis.Length),await db.RoleAccess.CountAsync(x=>x.RoleGUID==admin.GUID,ct));
+            Assert.Empty(await db.RoleAccess.Where(x=>x.RoleGUID==legacy.GUID).ToListAsync(ct));
+        }
+        finally{await db.Database.EnsureDeletedAsync(ct);}
+    }
+
+    [Fact]
     public void AdmissionRoutePolicyRequiresExistingEndpointPermissions()
     {
         Assert.Equal(8,HemoAdmissionRouteSeed.Routes.Length);

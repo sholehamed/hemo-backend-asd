@@ -40,12 +40,20 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
            !Guid.TryParse(http.User.FindFirst("TokenKey")?.Value,out var token)||!users.CheckToken(token.ToString()))
             return Results.Unauthorized();
         // Recipient self-service requires a valid session, not a facility administrative grant.
-        if(path.Equals("/Identity/UserInvite/BindCurrentUserInvites",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPost(http.Request.Method))
-            return await next(context);
-        if(path.Equals("/Identity/UserInvite/UpdateStatusUserInvite",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPut(http.Request.Method))
+        var isInviteInbox=path.Equals("/Identity/UserInvite/BindCurrentUserInvites",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPost(http.Request.Method);
+        var isInviteResponse=path.Equals("/Identity/UserInvite/UpdateStatusUserInvite",StringComparison.OrdinalIgnoreCase)&&HttpMethods.IsPut(http.Request.Method);
+        if(isInviteInbox||isInviteResponse)
+        {
+            var user=auth.GetUserGUID();
+            var current=DateTime.Now;
+            if(!await roles.db.User.AnyAsync(u=>u.GUID==user&&!u.Blocked&&!u.Locked&&!u.ForceChangePassword&&(!u.LockoutEndDate.HasValue||u.LockoutEndDate<=current),ct))
+                return Results.Forbid();
+        }
+        if(isInviteInbox)return await next(context);
+        if(isInviteResponse)
         {
             var response=context.Arguments.OfType<UserInviteUpdateUserInviteCommand>().SingleOrDefault();
-            if(response==null||!await roles.db.UserInvite.AnyAsync(i=>i.GUID==response.GUID&&i.UserGUID==auth.GetUserGUID(),ct))
+            if(response==null||!await roles.db.UserInvite.AnyAsync(i=>i.GUID==response.GUID&&i.UserGUID==auth.GetUserGUID()&&i.OrgLocationAccepted==true,ct))
                 return Results.Forbid();
             return await next(context);
         }

@@ -58,7 +58,7 @@ public class
             HemoAdminPolicy.RequireInspectionFields(request,"name");
             queryable=HemoAdminPolicy.ManagedRoles(RoleService.db,userRoleInfo);
         }
-        var visibleRoles=queryable;
+        var searchRoles=hemoAdmin?queryable:RoleService.db.Role.AsQueryable();
         int MinRoleLevel = 0;
         try
         {
@@ -77,7 +77,7 @@ public class
                 case "name":
                     {
                         queryable = queryable.Where(a =>
-                            (hemoAdmin?visibleRoles:RoleService.db.Role).Any(b => b.Path.StartsWith(a.Path) && b.Name.Contains(Filter.Value))
+                            searchRoles.Any(b => b.Path.StartsWith(a.Path) && b.Name.Contains(Filter.Value))
                         );
                         break;
                     }

@@ -683,6 +683,26 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             }
             await Expect(await client.DeleteAsync(inviteApi+"/"+acceptedInvite),HttpStatusCode.Forbidden);
 
+            // The recipient can respond to their own approved invitation without a management grant.
+            Guid viewerInvite,unapprovedInvite;
+            using(var scope=app.Services.CreateScope())
+            {
+                var db=scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var own=new UserInvite{UserGUID=actors["hemo.viewer"].User,OrgLocationGUID=facility,UserInfo="hemo.viewer",OrgLocationAccepted=true};
+                var unapproved=new UserInvite{UserGUID=actors["hemo.viewer"].User,OrgLocationGUID=rootOrg,UserInfo="hemo.viewer",OrgLocationAccepted=false};
+                db.UserInvite.AddRange(own,unapproved);await db.SaveChangesAsync();
+                viewerInvite=own.GUID;unapprovedInvite=unapproved.GUID;
+            }
+            Actor("hemo.viewer",unknownKey:true);
+            await Expect(await client.PostAsJsonAsync(inviteApi+"/BindCurrentUserInvites",new{}),HttpStatusCode.Unauthorized);
+            Actor("hemo.viewer");
+            var inbox=await Json(await client.PostAsJsonAsync(inviteApi+"/BindCurrentUserInvites",new{}));
+            Assert.Contains(inbox.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==viewerInvite);
+            Assert.DoesNotContain(inbox.GetProperty("data").EnumerateArray(),r=>r.GetProperty("guid").GetGuid()==unapprovedInvite);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=unapprovedInvite,userAccepted=true}),HttpStatusCode.Forbidden);
+            await Expect(await client.PutAsJsonAsync(inviteApi+"/UpdateStatusUserInvite",new{guid=viewerInvite,userAccepted=true}),HttpStatusCode.NoContent);
+            Actor(masterManager);
+
             // Shared metadata is inspectable only within HEMO, never editable by a scoped Admin.
             Guid outsideMenu,outsideApi,outsideLink,outsideSubsystem,outsideType,centerType;
             using(var scope=app.Services.CreateScope())

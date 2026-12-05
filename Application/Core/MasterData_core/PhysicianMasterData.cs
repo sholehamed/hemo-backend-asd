@@ -7,7 +7,7 @@ namespace Application.Core.MasterData_core;
 
 public record PhysicianProfileRow(Guid Guid,Guid UserGuid,string Name,string MedicalCouncilNumber,string? Specialty,bool Active,bool Selectable,byte[] Version);
 public record PhysicianCandidate(Guid UserGuid,string Name);
-public record PhysicianLookupRow(Guid UserGuid,string Name,string MedicalCouncilNumber,string? Specialty);
+public record PhysicianLookupRow(Guid UserGuid,string Name,string? MedicalCouncilNumber,string? Specialty);
 public record PhysicianProfilesQuery(string? Search=null,bool? Active=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<PhysicianProfileRow>>;
 public record PhysicianCandidatesQuery(string? Search=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<PhysicianCandidate>>;
 public record PhysicianLookupQuery(string? Search=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<PhysicianLookupRow>>;
@@ -112,10 +112,13 @@ public class PhysicianMasterDataHandler(UserRoleService roles,AuthService auth):
     public async Task<PaginatedList<PhysicianLookupRow>> Handle(PhysicianLookupQuery r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/PhysicianLookup",ct);
-        var q=PhysicianDirectory.Selectable(Db,a.OrgLocationGUID)
-            .Select(x=>new {x.UserGUID,Name=x.User.FirstName+" "+x.User.LastName,x.MedicalCouncilNumber,x.Specialty});
+        var q=from u in PhysicianDirectory.SelectableUsers(Db,a.OrgLocationGUID)
+              join p in Db.HemoPhysicianProfile.AsNoTracking().Where(p=>p.OrgLocationGUID==a.OrgLocationGUID&&p.Active)
+                on u.GUID equals p.UserGUID into profiles
+              from p in profiles.DefaultIfEmpty()
+              select new {UserGUID=u.GUID,Name=u.FirstName+" "+u.LastName,MedicalCouncilNumber=p==null?null:p.MedicalCouncilNumber,Specialty=p==null?null:p.Specialty};
         q=q.Where(x=>x.Name.Trim().Length<=100&&x.Name.Trim().Length>0);
-        var s=Text(r.Search);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s)||x.MedicalCouncilNumber.Contains(s));
+        var s=Text(r.Search);if(s.Length>0)q=q.Where(x=>x.Name.Contains(s)||(x.MedicalCouncilNumber!=null&&x.MedicalCouncilNumber.Contains(s)));
         var rows=await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.UserGUID),r.PageNumber,r.PageSize,ct);
         return new PaginatedList<PhysicianLookupRow>(rows.Data.Select(x=>new PhysicianLookupRow(x.UserGUID,x.Name,x.MedicalCouncilNumber,x.Specialty)).ToList(),rows.TotalCount,rows.PageNumber,Math.Clamp(r.PageSize,1,100));
     }

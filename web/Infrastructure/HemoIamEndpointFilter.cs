@@ -11,6 +11,7 @@ using Application.Core.RoleAccess_core.Commands.RoleAccessCopyRoleAccess;
 using Application.Core.RoleAccess_core.Commands.UpdateRoleAccess;
 using Application.Core.RoleAccess_core.Commands.RoleAccessUpdateAccessFromOrglocation;
 using Application.Core.UserInvite_core.Commands.UserInviteUpdateUserInvite;
+using Infrastructure.Data;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -62,6 +63,19 @@ public sealed class HemoIamEndpointFilter : IEndpointFilter
             (a.ApiGUID.HasValue&&apis.Any(x=>x.GUID==a.ApiGUID.Value)||!a.ApiGUID.HasValue&&a.Menu.MenuApis.Any(x=>apis.Any(y=>y.GUID==x.ApiGUID))),ct))
             return Results.Forbid();
         var hemoAdmin=await HemoAdminPolicy.IsAdmin(roles.db,actor,ct);
+        if(hemoAdmin)
+        {
+            // The seeded IAM contract is an upper bound, not a substitute for an actual grant.
+            var permittedPages=HemoAdminIamSeed.Pages
+                .Where(p=>p.Apis.Any(a=>a.Method==method&&a.Api.Equals(path,StringComparison.OrdinalIgnoreCase)))
+                .Select(p=>p.Path).ToArray();
+            if(permittedPages.Length==0||!await roles.db.RoleAccess.AnyAsync(a=>
+                a.RoleGUID==actor.RoleGuid&&a.ApiGUID.HasValue&&
+                permittedPages.Contains(a.Menu.routerLink)&&
+                a.Menu.MenuApis.Any(link=>link.ApiGUID==a.ApiGUID.Value)&&
+                apis.Any(x=>x.GUID==a.ApiGUID.Value),ct))
+                return Results.Forbid();
+        }
         if(normalized.StartsWith("/identity/user/")||normalized=="/identity/user")
         {
             var target=context.Arguments.Select(x=>x switch {

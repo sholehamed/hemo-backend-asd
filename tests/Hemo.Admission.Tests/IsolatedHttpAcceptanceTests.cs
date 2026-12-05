@@ -643,6 +643,10 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             await Expect(await client.DeleteAsync(accessApi+"/"+newGrant),HttpStatusCode.NoContent);
             await Expect(await client.DeleteAsync(rolesApi+"/"+newRole),HttpStatusCode.NoContent);
 
+            // Scoped list requests must not expose non-projected entity properties.
+            await Expect(await client.PostAsJsonAsync(usersApi+"/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(rolesApi+"/BindPaging",new{sortBy="Sensitive"}),HttpStatusCode.Forbidden);
+            await Expect(await client.PostAsJsonAsync(assignApi+"/BindPaging",new{userID=staff,sortBy="Sensitive"}),HttpStatusCode.Forbidden);
             // Invitations: scope, explicit grants and recipient consent are independent of role assignment.
             const string inviteApi="/Identity/UserInvite";
             Actor("hemo.viewer");

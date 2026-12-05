@@ -61,7 +61,10 @@ public class
                 b => b.UserAccepted == true && b.OrgLocation.Path!="/1/" && userRoleInfo.OrgLocationPath.StartsWith(b.OrgLocation.Path))
         );
         if(await HemoAdminPolicy.IsAdmin(UserService.db,userRoleInfo,cancellationToken))
+        {
+            HemoAdminPolicy.RequireInspectionFields(request,"username","firstName","lastName","mobile","email","nationalcode","blocked","locked");
             queryable=HemoAdminPolicy.ManagedUsers(UserService.db,userRoleInfo);
+        }
         return await request.ToPaging(queryable, UserService.mapper);
     }
 }

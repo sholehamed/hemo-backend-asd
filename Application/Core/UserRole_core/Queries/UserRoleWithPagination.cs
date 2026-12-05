@@ -52,6 +52,7 @@ public class
             );
         if(await HemoAdminPolicy.IsAdmin(UserRoleService.db,userRoleInfo,cancellationToken))
         {
+            HemoAdminPolicy.RequireInspectionFields(request,"expireDate","roleName","orgLocationName","role.Name","orgLocation.Name");
             await HemoAdminPolicy.RequireUser(UserRoleService.db,userRoleInfo,request.UserID,cancellationToken);
             queryable=queryable.Where(a=>a.OrgLocationGUID==userRoleInfo.OrgLocationGUID);
         }

@@ -131,7 +131,7 @@ public static class HemoMasterDataDemoSeed
             {
                 if(await db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name=="بخش آموزشی R05",ct))
                     throw new InvalidOperationException("Demo ward label conflicts with an existing ward.");
-                ward=new HemoWard{OrgLocationGUID=org,Name="بخش آموزشی R05",ConvertID=Marker+"Ward"};
+                ward=new HemoWard{OrgLocationGUID=org,Name="بخش آموزشی R05",Code="DEMO01",ConvertID=Marker+"Ward"};
                 db.HemoWard.Add(ward);await db.SaveChangesAsync(ct);
             }
             if(!ward.IsDelete)

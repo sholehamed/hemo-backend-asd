@@ -853,6 +853,17 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.True((await Json(await client.PostAsJsonAsync("/Identity/RoleAccess/CheckPagePermission",new{Menu=HemoMasterDataDemoSeed.CarePath}))).GetBoolean());
             var wardPage=await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}));
             var wardId=Assert.Single(wardPage.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid();
+            var hospitalRow=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Facility"}))).GetProperty("data").EnumerateArray());
+            Assert.Equal(facility,hospitalRow.GetProperty("guid").GetGuid());
+            Assert.True(int.TryParse(hospitalRow.GetProperty("code").GetString(),out var hospitalCode)&&hospitalCode>0);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Facility",name="Denied"}),HttpStatusCode.BadRequest);
+            var codedWard=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Synthetic coded ward",code="r07a"}))).GetGuid();
+            var codeRow=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward",search="R07A"}))).GetProperty("data").EnumerateArray());
+            Assert.Equal("R07A",codeRow.GetProperty("code").GetString());
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Duplicate code",code="R07A"}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Ward",name="Invalid code",code="A-1"}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationEdit",new{kind="Ward",guid=codedWard,name="Synthetic coded ward",active=true,code="R07B",version=codeRow.GetProperty("version").GetString()}),HttpStatusCode.BadRequest);
+            await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationEdit",new{kind="Ward",guid=codedWard,name="Synthetic coded ward",active=false,version=codeRow.GetProperty("version").GetString()}),HttpStatusCode.NoContent);
             var newRoom=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Room",name="Synthetic HTTP room",parentGuid=wardId}))).GetGuid();
             var newBed=(await Json(await client.PostAsJsonAsync(masterApi+"/CareLocationCreate",new{kind="Bed",name="Synthetic HTTP bed",parentGuid=newRoom}))).GetGuid();
             Actor("hemo.admission");

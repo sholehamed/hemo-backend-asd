@@ -5,7 +5,7 @@ using Application.Core.PatientAdmission_core;
 
 namespace Application.Core.MasterData_core;
 
-public record CareLocationRow(Guid Guid,string Name,Guid? ParentGuid,string? ParentName,bool Active,bool Selectable,byte[] Version);
+public record CareLocationRow(Guid Guid,string Name,Guid? ParentGuid,string? ParentName,bool Active,bool Selectable,byte[] Version,string? Code=null);
 public record CareBedChoice(Guid BedGuid,string BedNumber,Guid RoomGuid,string RoomName,Guid WardGuid,string Ward);
 public record CareParentChoice(Guid Guid,string Name);
 public sealed class CareBedLookupPage(PaginatedList<CareBedChoice> page,int pageSize,string? facilityName,IReadOnlyCollection<CareParentChoice>? wards,IReadOnlyCollection<CareParentChoice>? rooms)
@@ -17,8 +17,8 @@ public sealed class CareBedLookupPage(PaginatedList<CareBedChoice> page,int page
 }
 public record CareLocationListQuery(string Kind,string? Search=null,Guid? ParentGuid=null,bool? Active=null,int PageNumber=1,int PageSize=20):IRequest<PaginatedList<CareLocationRow>>;
 public record CareBedLookupQuery(string? Search=null,Guid? WardGuid=null,Guid? RoomGuid=null,int PageNumber=1,int PageSize=20,bool IncludeHierarchy=false):IRequest<CareBedLookupPage>;
-public record CareLocationCreateCommand(string Kind,string Name,Guid? ParentGuid=null):IRequest<Guid>;
-public record CareLocationEditCommand(string Kind,Guid Guid,string Name,bool Active,byte[] Version):IRequest;
+public record CareLocationCreateCommand(string Kind,string Name,Guid? ParentGuid=null,string? Code=null):IRequest<Guid>;
+public record CareLocationEditCommand(string Kind,Guid Guid,string Name,bool Active,byte[] Version,string? Code=null):IRequest;
 
 internal static class CareLocationDirectory
 {
@@ -40,6 +40,14 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
     {
         if(kind is not ("Ward" or "Room" or "Bed"))throw new ServiceExeption("نوع محل بستری معتبر نیست.");
     }
+    private static string? WardCode(string? value)
+    {
+        if(value==null)return null;
+        var code=value.Trim().ToUpperInvariant();
+        if(code.Length is <1 or >16 || code.Any(c=>!(c is >= 'A' and <= 'Z' or >= '0' and <= '9')))
+            throw new ServiceExeption("کد بخش باید ۱ تا ۱۶ حرف لاتین یا رقم باشد.");
+        return code;
+    }
     private static string Label(string kind,string? name)
     {
         var n=name?.Trim()??"";
@@ -58,16 +66,25 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
     }
     public async Task<PaginatedList<CareLocationRow>> Handle(CareLocationListQuery r,CancellationToken ct)
     {
-        var a=await MasterDataAccess.Require(roles,auth,"post","/CareLocationList",ct);Kind(r.Kind);
+        var a=await MasterDataAccess.Require(roles,auth,"post","/CareLocationList",ct);
         var org=a.OrgLocationGUID;var search=r.Search?.Trim()??"";
+        if(r.Kind=="Facility")
+        {
+            if(r.ParentGuid.HasValue)throw new ServiceExeption("مرکز والد قابل انتخاب ندارد.");
+            var q=Db.OrgLocation.AsNoTracking().Where(x=>x.GUID==org);
+            if(r.Active==false)q=q.Where(x=>false);
+            if(search.Length>0)q=q.Where(x=>x.Name.Contains(search));
+            return await Page(q.OrderBy(x=>x.GUID).Select(x=>new{x.GUID,x.Name,x.Gkey}),x=>new CareLocationRow(x.GUID,x.Name,null,null,true,true,Array.Empty<byte>(),x.Gkey.ToString(System.Globalization.CultureInfo.InvariantCulture)),r.PageNumber,r.PageSize,ct);
+        }
+        Kind(r.Kind);
         if(r.Kind=="Ward")
         {
             if(r.ParentGuid.HasValue)throw new ServiceExeption("بخش والد ندارد.");
             var q=Db.HemoWard.AsNoTracking().Where(x=>x.OrgLocationGUID==org);
             if(r.Active.HasValue)q=q.Where(x=>x.Active==r.Active.Value);
-            if(search.Length>0)q=q.Where(x=>x.Name.Contains(search));
-            return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.GUID).Select(x=>new{x.GUID,x.Name,x.Active,x.Version}),
-                x=>new CareLocationRow(x.GUID,x.Name,null,null,x.Active,x.Active,x.Version),r.PageNumber,r.PageSize,ct);
+            if(search.Length>0)q=q.Where(x=>x.Name.Contains(search)||(x.Code!=null&&x.Code.Contains(search)));
+            return await Page(q.OrderBy(x=>x.Name).ThenBy(x=>x.GUID).Select(x=>new{x.GUID,x.Name,x.Active,x.Version,x.Code}),
+                x=>new CareLocationRow(x.GUID,x.Name,null,null,x.Active,x.Active,x.Version,x.Code),r.PageNumber,r.PageSize,ct);
         }
         if(r.Kind=="Room")
         {
@@ -135,13 +152,16 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
     public async Task<Guid> Handle(CareLocationCreateCommand r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/CareLocationCreate",ct);Kind(r.Kind);
+        if(r.Kind!="Ward"&&r.Code!=null)throw new ServiceExeption("کد فقط برای بخش قابل ثبت است.");
         var n=Label(r.Kind,r.Name);var org=a.OrgLocationGUID;
         return await Write(async()=>{
             if(r.Kind=="Ward")
             {
                 if(r.ParentGuid.HasValue)throw new ServiceExeption("بخش والد ندارد.");
                 if(await Db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Name==n,ct))throw new ServiceExeption("نام بخش تکراری است.");
-                var w=new HemoWard{OrgLocationGUID=org,Name=n};Db.HemoWard.Add(w);return w.GUID;
+                var code=WardCode(r.Code);
+                if(code!=null&&await Db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.Code==code,ct))throw new ServiceExeption("کد بخش تکراری است.");
+                var w=new HemoWard{OrgLocationGUID=org,Name=n,Code=code};Db.HemoWard.Add(w);return w.GUID;
             }
             if(!r.ParentGuid.HasValue||r.ParentGuid==Guid.Empty)throw new ServiceExeption("انتخاب والد الزامی است.");
             var parent=r.ParentGuid.Value;
@@ -159,6 +179,7 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
     public async Task Handle(CareLocationEditCommand r,CancellationToken ct)
     {
         var a=await MasterDataAccess.Require(roles,auth,"post","/CareLocationEdit",ct);Kind(r.Kind);
+        if(r.Kind!="Ward"&&r.Code!=null)throw new ServiceExeption("کد فقط برای بخش قابل ثبت است.");
         var n=Label(r.Kind,r.Name);var org=a.OrgLocationGUID;
         await Write(async()=>{
             if(r.Kind=="Ward")
@@ -166,6 +187,13 @@ public class CareLocationHandler(UserRoleService roles,AuthService auth):
                 var w=await Db.HemoWard.SingleOrDefaultAsync(x=>x.OrgLocationGUID==org&&x.GUID==r.Guid,ct)??throw new ServiceExeption("بخش یافت نشد.");
                 Version(w.Version,r.Version);
                 if(await Db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.GUID!=r.Guid&&x.Name==n,ct))throw new ServiceExeption("نام بخش تکراری است.");
+                var code=WardCode(r.Code);
+                if(code!=null)
+                {
+                    if(w.Code!=null&&w.Code!=code)throw new ServiceExeption("کد ثبت‌شده بخش قابل تغییر نیست.");
+                    if(await Db.HemoWard.IgnoreQueryFilters().AnyAsync(x=>x.OrgLocationGUID==org&&x.GUID!=r.Guid&&x.Code==code,ct))throw new ServiceExeption("کد بخش تکراری است.");
+                    w.Code=code;
+                }
                 w.Name=n;w.Active=r.Active;
             }
             else if(r.Kind=="Room")

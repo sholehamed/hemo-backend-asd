@@ -931,7 +931,7 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.Contains((await Json(await client.PostAsJsonAsync(masterApi+"/AdmissionTypeLookup",new{}))).GetProperty("data").EnumerateArray(),x=>x.GetProperty("guid").GetGuid()==typeGuid);
             await Expect(await client.PostAsJsonAsync(masterApi+"/ReferenceCatalogCreate",new{kind="AdmissionType",name="Denied",category="Emergency"}),HttpStatusCode.Forbidden);
             var catalogDoctor=Assert.Single((await Json(await client.PostAsJsonAsync(masterApi+"/PhysicianLookup",new{}))).GetProperty("data").EnumerateArray().Where(x=>x.GetProperty("userGuid").GetGuid()==actors["hemo.doctor"].User));
-            var catalogInput=input with{UseCatalog=true,HisNumber="",BedGuid=newBed,PhysicianUserGuid=catalogDoctor.GetProperty("userGuid").GetGuid(),AdmissionTypeGuid=typeGuid};
+            var catalogInput=input with{UseCatalog=true,HisNumber="",BedGuid=newBed,PhysicianUserGuid=catalogDoctor.GetProperty("userGuid").GetGuid(),AdmissionTypeGuid=typeGuid,Allergy=true,Leukoreduced=true,Alloantibody=false,Irradiated=false,Notes="Synthetic admission warning note"};
             await Expect(await client.PostAsJsonAsync(admission,catalogInput with{HisNumber="FIX-OVERRIDE"}),HttpStatusCode.BadRequest);
             await Expect(await client.PostAsJsonAsync(admission,catalogInput with{BedGuid=null,HisNumber="FIX-MISSING-BED"}),HttpStatusCode.BadRequest);
             await Expect(await client.PostAsJsonAsync(admission,catalogInput with{PhysicianUserGuid=null}),HttpStatusCode.BadRequest);
@@ -943,6 +943,17 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.Equal(newBed,catalogDetail.GetProperty("bedGuid").GetGuid());
             Assert.Equal(actors["hemo.doctor"].User,catalogDetail.GetProperty("physicianUserGuid").GetGuid());
             Assert.Equal(typeGuid,catalogDetail.GetProperty("admissionTypeGuid").GetGuid());
+            Assert.Equal("Pending",catalogDetail.GetProperty("identityStatus").GetString());
+            Actor("hemo.nurse");
+            var nurseCatalogDetail=await Json(await client.GetAsync(admission+"/"+catalogAdmission));
+            Assert.True(nurseCatalogDetail.GetProperty("allergy").GetBoolean());
+            Assert.False(nurseCatalogDetail.GetProperty("alloantibody").GetBoolean());
+            Assert.True(nurseCatalogDetail.GetProperty("leukoreduced").GetBoolean());
+            Assert.False(nurseCatalogDetail.GetProperty("irradiated").GetBoolean());
+            Assert.Equal("Synthetic admission warning note",nurseCatalogDetail.GetProperty("notes").GetString());
+            var nurseCatalogList=await Json(await client.PostAsJsonAsync(admission+"/BindPaging",new{status="Active",search=catalogDetail.GetProperty("hisNumber").GetString()}));
+            Assert.Equal(catalogAdmission,Assert.Single(nurseCatalogList.GetProperty("data").EnumerateArray()).GetProperty("guid").GetGuid());
+            Actor("hemo.admission");
             var typedId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-R07-TYPED",AdmissionType="Inpatient",AdmissionTypeGuid=typeGuid}),HttpStatusCode.Created)).GetGuid();
             var typedDetail=await Json(await client.GetAsync(admission+"/"+typedId));
             Assert.Equal(typeGuid,typedDetail.GetProperty("admissionTypeGuid").GetGuid());

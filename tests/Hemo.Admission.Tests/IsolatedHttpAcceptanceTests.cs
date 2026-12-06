@@ -883,6 +883,19 @@ public class IsolatedHttpAcceptanceTests(ITestOutputHelper output)
             Assert.Empty(outsideHierarchy.GetProperty("rooms").EnumerateArray());
             Assert.Empty(outsideHierarchy.GetProperty("data").EnumerateArray());
             await Expect(await client.PostAsJsonAsync(masterApi+"/CareLocationList",new{kind="Ward"}),HttpStatusCode.Forbidden);
+            Assert.Equal("DEMO01",careChoice.GetProperty("wardCode").GetString());
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber="",BedGuid=null}),HttpStatusCode.BadRequest);
+            var autoResponses=await Task.WhenAll(Enumerable.Range(0,4).Select(_=>client.PostAsJsonAsync(admission,input with{HisNumber="",BedGuid=newBed})));
+            var automaticIds=new List<Guid>();
+            foreach(var autoResponse in autoResponses)
+                automaticIds.Add((await Json(autoResponse,HttpStatusCode.Created)).GetGuid());
+            var autoNumbers=new List<string>();
+            foreach(var autoId in automaticIds)
+                autoNumbers.Add((await Json(await client.GetAsync(admission+"/"+autoId))).GetProperty("hisNumber").GetString()!);
+            var expectedPrefix=Application.Core.PatientAdmission_core.ClinicalCaseNumber.Prefix(hospitalCode,"DEMO01",DateTime.UtcNow);
+            Assert.Equal(4,autoNumbers.Distinct().Count());
+            Assert.Equal(Enumerable.Range(1,4).Select(n=>expectedPrefix+n.ToString("D6",CultureInfo.InvariantCulture)),autoNumbers.OrderBy(n=>n,StringComparer.Ordinal));
+            await Expect(await client.PostAsJsonAsync(admission,input with{HisNumber=autoNumbers[0],BedGuid=newBed}),HttpStatusCode.BadRequest);
             var careId=(await Json(await client.PostAsJsonAsync(admission,input with{HisNumber="FIX-HTTP-CARE",BedGuid=newBed}),HttpStatusCode.Created)).GetGuid();
             var careDetail=await Json(await client.GetAsync(admission+"/"+careId));
             Assert.Equal(newBed,careDetail.GetProperty("bedGuid").GetGuid());Assert.Equal("Synthetic HTTP room",careDetail.GetProperty("roomName").GetString());

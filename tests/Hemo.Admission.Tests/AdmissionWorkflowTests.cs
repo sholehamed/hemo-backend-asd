@@ -80,11 +80,17 @@ public class AdmissionWorkflowTests
             var view=await query.Handle(new PatientAdmissionFindByIdQuery(guid),ct);
             Assert.StartsWith("UNK-",view.IdentificationNumber);
             Assert.StartsWith("HEMO-",view.WristbandCode);
+            var temporaryPatientGuid=view.PatientGuid;var originalWristband=view.WristbandCode;var originalNumber=view.HisNumber;
+            Assert.Equal("Pending",view.IdentityStatus);
             await Assert.ThrowsAsync<ServiceExeption>(()=>create.Handle(command,ct));
             await Assert.ThrowsAsync<ServiceExeption>(()=>review.Handle(new ReviewAdmissionCommand(guid,"Clearance","Ready",31,null,view.Version),ct));
             await identity.Handle(new UpdatePatientIdentityCommand(guid,"Passport","FIX-PASSPORT","Test","Resolved",null,new DateTime(1980,1,1),"Unknown",null,"Fixture resolution",view.Version),ct);
             view=await query.Handle(new PatientAdmissionFindByIdQuery(guid),ct);
             Assert.Equal("FIX-PASSPORT",view.IdentificationNumber);
+            Assert.Equal(temporaryPatientGuid,view.PatientGuid);
+            Assert.Equal(originalWristband,view.WristbandCode);
+            Assert.Equal(originalNumber,view.HisNumber);
+            Assert.Contains(await query.Handle(new PatientAdmissionReviewsQuery(guid),ct),x=>x.Kind=="IdentityUpdate"&&x.Outcome=="Resolved");
             Assert.Equal("Pending",view.IdentityStatus);
             var patientGuid=view.PatientGuid;
             var found=await query.Handle(new PatientFindByIdentityQuery("Passport","fix-passport"),ct);
@@ -112,6 +118,25 @@ public class AdmissionWorkflowTests
             http.Request.Headers["UserRole"]="910003";
             Assert.Equal(2,(await query.Handle(new PatientAdmissionStatsQuery(),ct)).Total);
             await Assert.ThrowsAsync<ForbiddenAccessException>(()=>create.Handle(command with{HisNumber="FIX-03"},ct));
+
+            // R07: a second unidentified patient cannot be silently merged with a known identity.
+            http.Request.Headers["UserRole"]="910001";
+            var anotherUnknown=await create.Handle(command with{HisNumber="FIX-R07-UNKNOWN",FirstName="",LastName="",IdentificationNumber="CLIENT-TEMP"},ct);
+            var unknownView=await query.Handle(new PatientAdmissionFindByIdQuery(anotherUnknown),ct);
+            Assert.StartsWith("UNK-",unknownView.IdentificationNumber);
+            Assert.NotEqual(temporaryPatientGuid,unknownView.PatientGuid);
+            Assert.Equal("مجهول",unknownView.FirstName);Assert.Equal("الهویه",unknownView.LastName);
+            await Assert.ThrowsAsync<ServiceExeption>(()=>identity.Handle(new UpdatePatientIdentityCommand(anotherUnknown,"Passport","FIX-PASSPORT","Test","Resolved",null,new DateTime(1980,1,1),"Unknown",null,"Duplicate fixture",unknownView.Version),ct));
+            var stillUnknown=await query.Handle(new PatientAdmissionFindByIdQuery(anotherUnknown),ct);
+            Assert.Equal(unknownView.IdentificationNumber,stillUnknown.IdentificationNumber);
+            Assert.Equal(unknownView.WristbandCode,stillUnknown.WristbandCode);
+            Assert.Equal("Pending",stillUnknown.IdentityStatus);
+            var recent=await query.Handle(new PatientAdmissionWithPaginationQuery(PageNumber:1,PageSize:1),ct);
+            Assert.Equal(anotherUnknown,Assert.Single(recent.Data).Guid);
+            var pending=await query.Handle(new PatientAdmissionWithPaginationQuery(IdentityStatus:"Pending"),ct);
+            Assert.Contains(pending.Data,x=>x.Guid==anotherUnknown);
+            Assert.DoesNotContain(pending.Data,x=>x.Guid==guid);
+            http.Request.Headers["UserRole"]="910003";
 
             // R05: the entire legacy admission workflow above runs with the nullable link absent.
             Assert.Null(view.PhysicianUserGuid);

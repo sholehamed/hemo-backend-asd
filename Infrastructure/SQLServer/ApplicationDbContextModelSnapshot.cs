@@ -2730,11 +2730,13 @@ namespace Infrastructure.SQLServer
                 b.Property<bool>("IsDelete").HasColumnType("bit");
                 b.Property<Guid>("OrgLocationGUID").HasColumnType("uniqueidentifier");
                 b.Property<string>("Name").IsRequired().HasMaxLength(100).IsUnicode(true).HasColumnType("nvarchar(100)");
+                b.Property<string>("Code").HasMaxLength(16).IsUnicode(false).HasColumnType("varchar(16)");
                 b.Property<bool>("Active").HasColumnType("bit");
                 b.Property<byte[]>("Version").IsConcurrencyToken().ValueGeneratedOnAddOrUpdate().IsRequired().HasColumnType("rowversion");
                 b.HasKey("GUID");
                 b.HasAlternateKey("OrgLocationGUID", "GUID");
                 b.HasIndex("OrgLocationGUID", "Name").IsUnique();
+                b.HasIndex("OrgLocationGUID", "Code").IsUnique().HasFilter("[Code] IS NOT NULL");
                 b.ToTable("HemoWard");
             });
             modelBuilder.Entity("Domain.Entities.HemoRoom", b =>

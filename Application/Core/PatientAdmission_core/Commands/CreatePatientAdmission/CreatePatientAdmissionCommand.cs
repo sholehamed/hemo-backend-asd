@@ -15,6 +15,7 @@ public record CreatePatientAdmissionCommand : IRequest<Guid>
     public string Gender { get; init; } = "Unknown";
     public string? Mobile { get; init; }
     public string HisNumber { get; init; } = "";
+    public bool UseCatalog { get; init; }
     public string Ward { get; init; } = "";
     public string BedNumber { get; init; } = "";
     public Guid? BedGuid { get; init; }
@@ -42,6 +43,13 @@ public class CreatePatientAdmissionCommandHandler(PatientService patients, Patie
         var identity = r.IdentificationType == "Unknown" ? "UNK-" + Guid.NewGuid().ToString("N").ToUpperInvariant() : AdmissionRules.NormalizeIdentity(r.IdentificationNumber);
         var number = AdmissionRules.NormalizeIdentity(r.HisNumber??"");
         var automatic=string.IsNullOrWhiteSpace(number);
+        if(r.UseCatalog)
+        {
+            if(!automatic||!r.BedGuid.HasValue||!r.PhysicianUserGuid.HasValue||!r.AdmissionTypeGuid.HasValue)
+                throw new ServiceExeption("در پذیرش مبتنی بر اطلاعات پایه، تخت، پزشک و نوع پذیرش را انتخاب کنید؛ شماره پرونده توسط سرور صادر می‌شود.");
+            if(!r.InsuranceGuid.HasValue&&!string.IsNullOrWhiteSpace(r.Insurance))
+                throw new ServiceExeption("پوشش بیمه را از اطلاعات پایه انتخاب کنید یا خالی بگذارید.");
+        }
         if(r.PhysicianUserGuid.HasValue&&!await MasterDataAccess.Can(roles,scope,"post","/PhysicianLookup",ct))throw new ForbiddenAccessException();
         var physician = r.PhysicianUserGuid.HasValue
             ? await PhysicianDirectory.ResolveName(roles.db,scope.OrgLocationGUID,r.PhysicianUserGuid.Value,ct)
